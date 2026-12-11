@@ -1,0 +1,58 @@
+name: Windows Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: windows-2025
+    env:
+      VELOPACK_VERSION: '1.2.161'
+      VPK_OUTPUT_DIR: target/velopack-output
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build installer
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          $package = $metadata.packages | Where-Object name -eq 'displayrig'
+          $version = $package.version
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag '$env:GITHUB_REF_NAME' must match the Cargo version 'v$version'."
+          }
+
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Path target/velopack-input -Force | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/displayrig.exe target/velopack-input/
+          # The package ID keeps the install directory separate from saved profiles.
+          dnx "vpk@$env:VELOPACK_VERSION" --yes -- pack -u DisplayRig.App -v $version -p target/velopack-input `
+            -e displayrig.exe -r win-x64 --packTitle DisplayRig --packAuthors ($package.authors -join ',') `
+            --icon assets/displayrig.ico --noPortable
+
+          $manifest = Join-Path $env:VPK_OUTPUT_DIR 'assets.win.json'
+          $assets = Get-Content -Raw $manifest | ConvertFrom-Json -NoEnumerate
+          $installer = $assets | Where-Object Type -eq 'Installer'
+          $name = "DisplayRig-$version-windows-x64-Setup.exe"
+          Rename-Item -LiteralPath (Join-Path $env:VPK_OUTPUT_DIR $installer.RelativeFileName) -NewName $name
+          $installer.RelativeFileName = $name
+          ConvertTo-Json -InputObject $assets -Compress | Set-Content -LiteralPath $manifest
+
+      - name: Upload draft GitHub Release
+        env:
+          VPK_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:VPK_PRE = ($env:GITHUB_REF_NAME -match '^[^+-]+-').ToString()
+          dnx "vpk@$env:VELOPACK_VERSION" --yes -- upload github --repoUrl "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" --tag $env:GITHUB_REF_NAME

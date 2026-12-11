@@ -1,0 +1,36 @@
+#include <windows.h>
+#include "app-version.h"
+#include "profile-name.rc"
+
+// GPUI loads icon resource 1 for the Windows window class.
+1 ICON "assets/displayrig.ico"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+1 VERSIONINFO
+FILEVERSION APP_VERSION
+PRODUCTVERSION APP_VERSION
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", APP_PUBLISHER
+            VALUE "FileDescription", APP_DESCRIPTION
+            VALUE "FileVersion", APP_VERSION_STRING
+            VALUE "InternalName", "DisplayRig"
+            VALUE "OriginalFilename", "displayrig.exe"
+            VALUE "ProductName", "DisplayRig"
+            VALUE "ProductVersion", APP_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,48 @@
+[package]
+name = "displayrig"
+version = "0.1.0"
+edition = "2024"
+description = "Adjust monitor brightness and switch display profiles from the Windows system tray"
+authors = ["bmrc01"]
+repository = "https://github.com/bmrc01/displayrig"
+readme = "README.md"
+publish = false
+
+[features]
+hot-reload = ["gpui/hot-reload"]
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+async-channel = "2"
+brightness = { version = "0.8", default-features = false }
+gpui = { package = "gpui-pre", version = "=0.3.10", default-features = false }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.10", default-features = false }
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tray-icon = { version = "0.21", default-features = false }
+velopack = "=1.2.161"
+winreg = "0.56"
+windows = { version = "0.61", features = [
+    "UI_ViewManagement",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

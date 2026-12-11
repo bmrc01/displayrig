@@ -1,5 +1,73 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="assets/displayrig.png" width="64" height="64" alt="">
 
-# displayrig
+# DisplayRig
 
-Created in [T3 Code](https://t3.codes).
+DisplayRig helps you adjust monitor brightness and switch between display arrangements on Windows. Save a layout for your desk, another for a TV or projector, and switch between them from the system tray.
+
+## Install and open
+
+Download the latest Windows x64 setup executable from the [releases page](https://github.com/bmrc01/displayrig/releases) and run it. Installed copies check for stable updates in the background. Use the update card at the top of Display settings to download an available update and see its progress. Select **Restart to update** when the download finishes, or let DisplayRig apply it the next time you launch the app. The installer is unsigned, so Windows may show a warning before it runs.
+
+Once DisplayRig is running, click its icon in the system tray to open the brightness controls. If you don't see the icon, look in the hidden icons area. Select **Display settings** in the popover, or right-click the tray icon to access Settings, saved profiles, and Quit.
+
+Turn on **Start with Windows** in Display settings to launch DisplayRig in the tray when you sign in to your Windows account. The setting is off by default.
+
+## Adjust brightness
+
+Drag a display's brightness slider or scroll over it in the tray popover or Settings. When the slider has keyboard focus, use the arrow keys for smaller steps.
+
+Brightness controls appear for supported active displays. Built-in screens need Windows brightness support. For an external monitor, enable DDC/CI in the monitor's own menu and use a compatible connection. Some monitors or connections may not support brightness control.
+
+Use the theme button in Settings to choose **Light**, **Dark**, or **System**. **System** follows the Windows app theme.
+
+## Save and switch display profiles
+
+Profiles remember which displays are enabled, their arrangement, and settings such as orientation, resolution, refresh rate, and the main display.
+
+1. Open Settings from the tray and select **New profile**. The editor starts with your current Windows display arrangement.
+2. Drag displays into position. Select a display to change its settings or make it the main display. Use **Enable** and **Disable** to choose which displays the profile uses.
+3. Name and **Save** the profile. Saving does not apply the layout.
+4. On the Settings home screen, select **Apply** beside the profile. You can also choose it from the tray icon's **Profiles** menu.
+5. Select **Keep changes** within 15 seconds. Otherwise, DisplayRig restores the previous arrangement. Select **Revert** to restore it immediately.
+
+Use **Edit** to change a saved profile. A profile marked **In use** matches the current Windows display settings. **Custom layout in use** means no saved profile matches. Settings refreshes when Windows reports a display change, and you can also select **Refresh**.
+
+Each profile must have at least one enabled display, and every display enabled in the profile must be connected when you apply it. Profiles are saved for your Windows user account in `%LOCALAPPDATA%\DisplayRig\profiles.json`.
+
+## Build from source
+
+Install [Rust with rustup](https://rustup.rs/) and the MSVC C++ build tools with a Windows SDK. From a Windows terminal in the repository, run:
+
+```powershell
+cargo build --release --locked
+.\target\release\displayrig.exe
+```
+
+## Development
+
+GPUI's experimental hot-reload integration can be enabled for development with the Dioxus CLI:
+
+```powershell
+rustup toolchain install nightly
+cargo install dioxus-cli --version '=0.7.10' --locked
+dx serve --platform windows --hot-patch --features hot-reload --locked
+```
+
+**Known issue:** This command currently fails on this Windows setup with `Missing rustc capture`, so hot reloading is not yet working here. This appears related to [Dioxus's Windows argument-file issue](https://github.com/DioxusLabs/dioxus/issues/5813). When supported, changes to GPUI view rendering can be patched into the running app while preserving its state; some changes require a restart. Quit any other DisplayRig instance before starting the development app.
+
+Install the repository's Git hooks:
+
+```powershell
+cargo install --locked prek cocogitto
+prek install
+```
+
+The pre-commit hook checks formatting when Rust files are staged. Run `cargo fmt` and stage the changes if it reports a problem. The commit-message hook requires [Conventional Commits](https://www.conventionalcommits.org/), for example `fix(tray): refresh brightness after wake`.
+
+Run the Windows CI checks with:
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
