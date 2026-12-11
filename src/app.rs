@@ -19,14 +19,16 @@ use gpui::{
 };
 
 mod brightness;
+mod dropdown;
 mod editor_view;
 mod navigation;
 pub(crate) mod scrollbar;
 pub(crate) mod theme;
 mod update_view;
 use brightness::BrightnessUpdate;
+use dropdown::OpenDropdown;
 use editor_view::Editor;
-use navigation::{COMPACT_PANE_WIDTH, Navigation, Page, ThemePickerFocus};
+use navigation::{COMPACT_PANE_WIDTH, Navigation, Page};
 use scrollbar::Scrollbar;
 use theme::{
     BODY_FONT, ButtonStyle, Theme, ThemeChoice, WINDOW_BACKDROP, icon, page, section_title,
@@ -93,7 +95,7 @@ pub(crate) fn run() {
                                 panel.navigation = Navigation::default();
                                 panel.home_scroll = Scrollbar::default();
                                 panel.settings_scroll = Scrollbar::default();
-                                panel.theme_menu_open = false;
+                                panel.dropdown = None;
                             });
                         }
                     }
@@ -278,6 +280,12 @@ fn open_panel(panel: Entity<Panel>, cx: &mut App) -> Result<WindowHandle<Panel>>
                 panel.navigation.initialize_focus(cx);
                 cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                     .detach();
+                cx.observe_window_activation(window, |panel, window, cx| {
+                    if !window.is_window_active() {
+                        panel.dismiss_dropdown(window, cx);
+                    }
+                })
+                .detach();
             });
             panel
         },
@@ -294,8 +302,7 @@ pub(crate) struct Panel {
     navigation: Navigation,
     home_scroll: Scrollbar,
     settings_scroll: Scrollbar,
-    theme_menu_open: bool,
-    theme_picker_focus: Option<ThemePickerFocus>,
+    dropdown: Option<OpenDropdown>,
     startup_enabled: Option<bool>,
     startup_error: Option<String>,
     displays: Vec<Display>,
@@ -377,6 +384,9 @@ impl Panel {
             return;
         }
         self.busy = true;
+        if self.page == Page::Home {
+            self.dropdown = None;
+        }
         self.error = false;
         self.status = message.into();
         cx.notify();
@@ -911,13 +921,13 @@ impl Render for Panel {
             .line_height(px(20.))
             .text_color(theme.text)
             .on_action(cx.listener(|panel, _: &NextControl, window, cx| {
-                panel.dismiss_theme_menu(window, cx);
+                panel.dismiss_dropdown(window, cx);
                 if !panel.navigation.move_overlay_focus(false, window, cx) {
                     window.focus_next(cx);
                 }
             }))
             .on_action(cx.listener(|panel, _: &PreviousControl, window, cx| {
-                panel.dismiss_theme_menu(window, cx);
+                panel.dismiss_dropdown(window, cx);
                 if !panel.navigation.move_overlay_focus(true, window, cx) {
                     window.focus_prev(cx);
                 }
@@ -925,7 +935,7 @@ impl Render for Panel {
             .on_key_down(
                 cx.listener(|panel, event: &gpui::KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape"
-                        && (panel.dismiss_theme_menu(window, cx)
+                        && (panel.dismiss_dropdown(window, cx)
                             || panel.dismiss_navigation(window, cx))
                     {
                         cx.stop_propagation();

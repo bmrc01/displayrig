@@ -15,6 +15,10 @@ pub(crate) struct Scrollbar {
 }
 
 impl Scrollbar {
+    pub(super) fn handle(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
     pub(crate) fn wrap(&self, viewport: Stateful<Div>, theme: Theme) -> Div {
         let scroll = self.scroll.clone();
         let drag_origin = Rc::clone(&self.drag_origin);

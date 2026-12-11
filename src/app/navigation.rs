@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, Role, Stateful, Window,
-    deferred, div, prelude::*, px,
+    Context, Div, ElementId, FocusHandle, MouseButton, Role, Stateful, Window, div, prelude::*, px,
 };
 
 use crate::startup;
 
+use super::dropdown::Dropdown;
 use super::theme::{ButtonStyle, Theme, ThemeChoice, icon, page, section_title};
 use super::{PAGE_PADDING, Panel};
 
@@ -194,22 +194,12 @@ pub(super) enum Page {
     Settings,
 }
 
-pub(super) struct ThemePickerFocus {
-    trigger: FocusHandle,
-    options: [FocusHandle; ThemeChoice::ALL.len()],
-}
-
 impl Panel {
     pub(super) fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
-        self.theme_menu_open = false;
+        self.dropdown = None;
         self.navigation.dismiss(!cx.reduce_motion());
         if page == Page::Settings {
-            self.theme_picker_focus
-                .get_or_insert_with(|| ThemePickerFocus {
-                    trigger: cx.focus_handle().tab_stop(true),
-                    options: ThemeChoice::ALL.map(|_| cx.focus_handle().tab_stop(false)),
-                });
             match startup::is_enabled() {
                 Ok(enabled) => {
                     self.startup_enabled = Some(enabled);
@@ -237,35 +227,6 @@ impl Panel {
         dismissed
     }
 
-    pub(super) fn dismiss_theme_menu(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !std::mem::take(&mut self.theme_menu_open) {
-            return false;
-        }
-        if let Some(focus) = &self.theme_picker_focus {
-            window.focus(&focus.trigger, cx);
-        }
-        cx.notify();
-        true
-    }
-
-    fn open_theme_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(focus), Some(index)) = (
-            &self.theme_picker_focus,
-            ThemeChoice::ALL
-                .iter()
-                .position(|choice| *choice == self.theme_choice),
-        ) else {
-            return;
-        };
-        self.theme_menu_open = true;
-        window.focus(&focus.options[index], cx);
-        cx.notify();
-    }
-
     pub(super) fn navigation_view(
         &self,
         layout: PaneLayout,
@@ -279,14 +240,14 @@ impl Panel {
                 "home-page",
                 &self.home_scroll,
                 match &self.editor {
-                    Some(editor) => self.editor_page(editor, content_width, theme, cx),
+                    Some(editor) => self.editor_page(editor, content_width, theme, window, cx),
                     None => self.home(theme, content_width, cx),
                 },
             ),
             Page::Settings => (
                 "settings-page",
                 &self.settings_scroll,
-                self.settings_page(theme, cx),
+                self.settings_page(theme, window, cx),
             ),
         };
         div()
@@ -313,6 +274,11 @@ impl Panel {
                         .border_color(theme.stroke)
                         .bg(theme.content_layer)
                         .p(px(PAGE_PADDING))
+                        .when(self.dropdown.is_some(), |el| {
+                            el.on_scroll(cx.listener(|panel, _, window, cx| {
+                                panel.dismiss_dropdown(window, cx);
+                            }))
+                        })
                         .child(content),
                     theme,
                 ),
@@ -367,7 +333,7 @@ impl Panel {
                 ButtonStyle::Subtle,
                 true,
                 cx.listener(|panel, _, _, cx| {
-                    panel.theme_menu_open = false;
+                    panel.dropdown = None;
                     panel.navigation.toggle(!cx.reduce_motion());
                     cx.notify();
                 }),
@@ -464,14 +430,14 @@ impl Panel {
             })
     }
 
-    fn settings_page(&self, theme: Theme, cx: &Context<Self>) -> Div {
+    fn settings_page(&self, theme: Theme, window: &Window, cx: &Context<Self>) -> Div {
         page("Settings")
             .child(section_title("Appearance & behavior").mb_2())
             .child(
                 theme.control_card(
                     theme
                         .control_row(icon("\u{e790}", 20.), "App theme", None)
-                        .child(self.theme_picker(theme, cx)),
+                        .child(self.theme_picker(theme, window, cx)),
                 ),
             )
             .child(
@@ -488,87 +454,24 @@ impl Panel {
             .child(self.version_card(theme, cx))
     }
 
-    fn theme_picker(&self, theme: Theme, cx: &Context<Self>) -> Div {
-        let Some(focus) = &self.theme_picker_focus else {
-            return div();
-        };
-        let choice = self.theme_choice;
-        div()
-            .relative()
-            .child(
-                theme
-                    .combo_button(
-                        "theme",
-                        "App theme",
-                        choice.label(),
-                        self.theme_menu_open,
-                        true,
-                        cx.listener(|panel, _, window, cx| panel.open_theme_menu(window, cx)),
-                    )
-                    .w(px(166.))
-                    .track_focus(&focus.trigger)
-                    .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
-                        if matches!(event.keystroke.key.as_str(), "up" | "down") {
-                            panel.open_theme_menu(window, cx);
-                            cx.stop_propagation();
-                        }
-                    })),
-            )
-            .when(self.theme_menu_open, |el| {
-                el.child(deferred(
-                    theme
-                        .combo_list("theme-options", "App theme")
-                        .absolute()
-                        .right_0()
-                        .top_0()
-                        .w(px(166.))
-                        .shadow_md()
-                        .occlude()
-                        .on_mouse_down_out(cx.listener(|panel, _, _, cx| {
-                            panel.theme_menu_open = false;
-                            cx.notify();
-                        }))
-                        .children(ThemeChoice::ALL.into_iter().enumerate().map(
-                            |(index, option)| {
-                                theme
-                                    .combo_option(
-                                        (ElementId::from("theme-option"), option.label()),
-                                        option == choice,
-                                        true,
-                                        cx.listener(move |panel, _, window, cx| {
-                                            if panel.theme_choice != option {
-                                                match option.save() {
-                                                    Ok(()) => panel.theme_choice = option,
-                                                    Err(error) => panel.report_error(error),
-                                                }
-                                            }
-                                            panel.dismiss_theme_menu(window, cx);
-                                        }),
-                                    )
-                                    .track_focus(&focus.options[index])
-                                    .tab_stop(false)
-                                    .on_key_down(cx.listener(
-                                        move |panel, event: &KeyDownEvent, window, cx| {
-                                            let Some(focus) = &panel.theme_picker_focus else {
-                                                return;
-                                            };
-                                            let last = focus.options.len() - 1;
-                                            let next = match event.keystroke.key.as_str() {
-                                                "up" => index.saturating_sub(1),
-                                                "down" => (index + 1).min(last),
-                                                "home" => 0,
-                                                "end" => last,
-                                                _ => return,
-                                            };
-                                            window.focus(&focus.options[next], cx);
-                                            cx.stop_propagation();
-                                        },
-                                    ))
-                                    .child(option.label())
-                            },
-                        )),
-                ))
-            })
+    fn theme_picker(&self, theme: Theme, window: &Window, cx: &Context<Self>) -> Div {
+        Dropdown {
+            label: "App theme",
+            value: self.theme_choice.label().into(),
+            options: ThemeChoice::ALL
+                .map(|choice| (choice.label().into(), choice))
+                .into(),
+            width: 166.,
+            enabled: true,
+        }
+        .render(self, theme, window, cx, |panel, choice, _| {
+            if panel.theme_choice != choice {
+                match choice.save() {
+                    Ok(()) => panel.theme_choice = choice,
+                    Err(error) => panel.report_error(error),
+                }
+            }
+        })
     }
 
     fn startup_switch(&self, theme: Theme, cx: &Context<Self>) -> Stateful<Div> {

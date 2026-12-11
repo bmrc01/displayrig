@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::ensure;
 use gpui::{DragMoveEvent, Point, point};
 
+use super::dropdown::Dropdown;
 use super::theme::page_title;
 use super::*;
 use crate::displays::VideoMode;
@@ -14,15 +15,7 @@ pub(super) struct Editor {
     draft: Draft,
     modes: BTreeMap<String, Vec<VideoMode>>,
     drop_target: Option<Rect>,
-    menu: Option<Setting>,
     replace_main: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Setting {
-    Orientation,
-    Resolution,
-    Refresh,
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +90,6 @@ impl Editor {
         Self {
             draft,
             modes,
-            menu: None,
             replace_main: false,
             drop_target: None,
         }
@@ -105,7 +97,6 @@ impl Editor {
 
     fn select(&mut self, id: &str) {
         if self.draft.selected.as_deref() != Some(id) {
-            self.menu = None;
             self.replace_main = false;
         }
         self.draft.selected = Some(id.to_owned());
@@ -149,7 +140,6 @@ impl Editor {
             self.draft.disabled.insert(id.to_owned(), settings);
             self.draft.repair();
         }
-        self.menu = None;
         self.replace_main = false;
         self.draft.selected = self.draft.primary().map(str::to_owned);
         Ok(())
@@ -188,7 +178,6 @@ impl Editor {
         if repair {
             self.draft.repair();
         }
-        self.menu = None;
     }
 
     fn drop_position(
@@ -361,6 +350,7 @@ impl Panel {
         editor: &Editor,
         content_width: f32,
         theme: Theme,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let can_edit = !self.busy;
@@ -429,7 +419,7 @@ impl Panel {
                     .draft
                     .selected
                     .as_deref()
-                    .map(|id| self.display_settings(editor, id, theme, cx)),
+                    .map(|id| self.display_settings(editor, id, theme, window, cx)),
             )
     }
 
@@ -688,7 +678,14 @@ impl Panel {
             )
     }
 
-    fn display_settings(&self, editor: &Editor, id: &str, theme: Theme, cx: &Context<Self>) -> Div {
+    fn display_settings(
+        &self,
+        editor: &Editor,
+        id: &str,
+        theme: Theme,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let Some(settings) = editor.draft.layout.get(id) else {
             return div();
         };
@@ -799,9 +796,8 @@ impl Panel {
                         )),
                 );
         }
-        for (setting, label, value, options) in [
+        let controls = [
             (
-                Setting::Orientation,
                 "Orientation",
                 settings
                     .orientation
@@ -810,7 +806,6 @@ impl Panel {
                 orientation,
             ),
             (
-                Setting::Resolution,
                 "Resolution",
                 settings
                     .resolution()
@@ -818,16 +813,27 @@ impl Panel {
                 resolution,
             ),
             (
-                Setting::Refresh,
                 "Refresh rate",
                 settings
                     .refresh_rate
                     .map_or("Windows default".into(), rate_label),
                 refresh,
             ),
-        ] {
-            let open = editor.menu == Some(setting);
-            let value = SharedString::from(value);
+        ];
+        for (label, value, options) in controls {
+            let target = id.to_owned();
+            let control = Dropdown {
+                label,
+                value,
+                options,
+                width: 180.,
+                enabled: !self.busy,
+            }
+            .render(self, theme, window, cx, move |panel, change, _| {
+                if let Some(editor) = panel.editor.as_mut() {
+                    editor.change(&target, change);
+                }
+            });
             section = section.child(
                 div()
                     .flex()
@@ -838,51 +844,8 @@ impl Panel {
                     .border_t_1()
                     .border_color(theme.stroke)
                     .child(label)
-                    .child(theme.combo_button(
-                        (ElementId::from(label), "setting"),
-                        label,
-                        value.clone(),
-                        open,
-                        !options.is_empty() && !self.busy,
-                        cx.listener(move |panel, _, _, cx| {
-                            if let Some(editor) = panel.editor.as_mut() {
-                                editor.menu = if editor.menu == Some(setting) {
-                                    None
-                                } else {
-                                    Some(setting)
-                                };
-                                cx.notify();
-                            }
-                        }),
-                    )),
+                    .child(control),
             );
-            if open {
-                section = section.child(
-                    theme
-                        .combo_list((ElementId::from(label), "options"), label)
-                        .max_h(px(160.))
-                        .overflow_y_scroll()
-                        .mb_2()
-                        .children(options.into_iter().enumerate().map(
-                            |(index, (label, change))| {
-                                let target = id.to_owned();
-                                theme
-                                    .combo_option(
-                                        ("mode-option", index),
-                                        value.as_str() == label,
-                                        !self.busy,
-                                        cx.listener(move |panel, _, _, cx| {
-                                            if let Some(editor) = panel.editor.as_mut() {
-                                                editor.change(&target, change);
-                                                cx.notify();
-                                            }
-                                        }),
-                                    )
-                                    .child(label)
-                            },
-                        )),
-                );
-            }
         }
         section
     }

@@ -356,13 +356,12 @@ impl Theme {
     ) -> Stateful<Div> {
         let value = value.into();
         self.styled_button(id, ButtonStyle::Standard, enabled, on_click)
-            .min_w(px(166.))
             .justify_between()
             .role(Role::ComboBox)
             .aria_label(label)
             .aria_value(value.clone())
             .aria_expanded(open)
-            .child(value)
+            .child(div().min_w_0().truncate().child(value))
             .child(icon(if open { "\u{e70e}" } else { "\u{e70d}" }, 10.))
     }
 
@@ -373,8 +372,7 @@ impl Theme {
             .aria_label(label)
             .flex()
             .flex_col()
-            .gap_1()
-            .p_1()
+            .p(px(4.))
             .rounded(px(8.))
             .border_1()
             .border_color(self.stroke)
