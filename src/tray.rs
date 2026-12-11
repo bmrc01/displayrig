@@ -23,7 +23,7 @@ use crate::profiles::{Profiles, layout_matches};
 
 pub(crate) enum Command {
     Popover(Rect),
-    Settings,
+    Home,
     Profile(String),
     Quit,
 }
@@ -66,10 +66,10 @@ pub(crate) fn show_error(message: &str) {
 
 pub(crate) fn create(send: Sender<Command>) -> Result<TrayIcon> {
     let menu = Menu::new();
-    let settings = MenuItem::new("Settings", true, None);
+    let home = MenuItem::new("Open", true, None);
     let profiles = Submenu::new("Profiles", true);
     let quit = MenuItem::new("Quit", true, None);
-    menu.append_items(&[&settings, &profiles, &quit])?;
+    menu.append_items(&[&home, &profiles, &quit])?;
 
     // SAFETY: These queries use the system DPI and the small-icon metric indices.
     let (width, height) = unsafe {
@@ -96,13 +96,13 @@ pub(crate) fn create(send: Sender<Command>) -> Result<TrayIcon> {
         });
     });
 
-    let settings_id = settings.id().clone();
+    let home_id = home.id().clone();
     let quit_id = quit.id().clone();
     let tray_id = tray.id().clone();
     let menu_send = send.clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let command = if event.id == settings_id {
-            Command::Settings
+        let command = if event.id == home_id {
+            Command::Home
         } else if event.id == quit_id {
             Command::Quit
         } else if let Some(name) = event.id.0.strip_prefix(PROFILE_PREFIX) {

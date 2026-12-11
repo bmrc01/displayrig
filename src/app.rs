@@ -7,25 +7,28 @@ use std::time::{Duration, Instant};
 use crate::displays::{self, Display, Snapshot};
 use crate::popover::{self, Popover};
 use crate::profiles::{Layout, Profiles, layout_matches};
-use crate::startup;
 use crate::tray::{self, Command, show_error};
 use crate::updates::Updates;
 use anyhow::{Context as _, Result};
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, DispatchPhase, Div, ElementId, Entity, FontWeight,
     GraphicalEnvironment, Image, ImageFormat, KeyBinding, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, QuitMode, ScrollDelta, SharedString, Stateful, TitlebarOptions, Window,
-    WindowBounds, WindowControlArea, WindowHandle, WindowId, WindowOptions, WindowingRequest,
-    actions, canvas, div, img, prelude::*, px, rgb, size,
+    MouseUpEvent, Pixels, QuitMode, Role, ScrollDelta, SharedString, Stateful, TitlebarOptions,
+    Window, WindowBounds, WindowControlArea, WindowHandle, WindowId, WindowOptions,
+    WindowingRequest, actions, canvas, div, img, prelude::*, px, rgb, size,
 };
 
 mod brightness;
 mod editor_view;
+mod navigation;
 pub(crate) mod theme;
 mod update_view;
 use brightness::BrightnessUpdate;
 use editor_view::Editor;
-use theme::{BODY_FONT, ButtonStyle, Theme, ThemeChoice, WINDOW_BACKDROP, icon, page_title};
+use navigation::{COMPACT_PANE_WIDTH, Navigation, Page, ThemePickerFocus};
+use theme::{
+    BODY_FONT, ButtonStyle, Theme, ThemeChoice, WINDOW_BACKDROP, icon, page, section_title,
+};
 
 actions!(displayrig, [NextControl, PreviousControl]);
 const CONFIRMATION: Duration = Duration::from_secs(15);
@@ -77,14 +80,15 @@ pub(crate) fn run() {
                         });
                     }
                     if ui
-                        .settings
+                        .main_window
                         .is_some_and(|window| AnyWindowHandle::from(window).window_id() == closed)
                     {
-                        ui.settings = None;
+                        ui.main_window = None;
                         if let Some(controls) = &ui.controls {
                             controls.update(cx, |panel, _| {
                                 panel.editor = None;
                                 panel.close_requested = false;
+                                panel.navigation = Navigation::default();
                                 panel.theme_menu_open = false;
                             });
                         }
@@ -140,7 +144,7 @@ pub(crate) fn run() {
 struct TrayUi {
     updates: Option<Entity<Updates>>,
     controls: Option<Entity<Panel>>,
-    settings: Option<WindowHandle<Panel>>,
+    main_window: Option<WindowHandle<Panel>>,
     popover: Option<WindowHandle<Popover>>,
     quitting: bool,
 }
@@ -159,7 +163,7 @@ impl TrayUi {
             Command::Quit => {
                 self.quitting = true;
                 self.close_popover(cx);
-                if let Some(window) = self.settings {
+                if let Some(window) = self.main_window {
                     window.update(cx, |panel, window, cx| {
                         if panel.request_close(cx) {
                             window.remove_window();
@@ -177,8 +181,8 @@ impl TrayUi {
                     self.popover = Some(popover::open(anchor, controls, send.clone(), cx)?);
                 }
             }
-            Command::Settings => {
-                self.open_settings(cx)?;
+            Command::Home => {
+                self.open_main(Page::Home, cx)?;
                 self.close_popover(cx);
             }
             Command::Profile(name) => {
@@ -186,7 +190,7 @@ impl TrayUi {
                     .entries
                     .remove(&name)
                     .with_context(|| format!("The profile {name:?} could not be found."))?;
-                self.open_settings(cx)?;
+                self.open_main(Page::Home, cx)?;
                 self.close_popover(cx);
                 self.controls(cx)
                     .update(cx, |panel, cx| panel.apply(layout, cx));
@@ -199,7 +203,12 @@ impl TrayUi {
         let controls = self.controls.get_or_insert_with(|| {
             cx.new(|cx| {
                 if let Some(updates) = &self.updates {
-                    cx.observe(updates, |_, _, cx| cx.notify()).detach();
+                    cx.observe(updates, |panel: &mut Panel, _, cx| {
+                        if panel.page == Page::Settings {
+                            cx.notify();
+                        }
+                    })
+                    .detach();
                 }
                 let entity = cx.weak_entity();
                 cx.observe_displays(move |_, cx| {
@@ -222,26 +231,16 @@ impl TrayUi {
         controls.clone()
     }
 
-    fn open_settings(&mut self, cx: &mut App) -> Result<()> {
-        if let Some(window) = self.settings {
-            return window.update(cx, |_, window, _| window.activate_window());
+    fn open_main(&mut self, page: Page, cx: &mut App) -> Result<()> {
+        if let Some(window) = self.main_window {
+            return window.update(cx, |panel, window, cx| {
+                panel.navigate(page, cx);
+                window.activate_window();
+            });
         }
         let controls = self.controls(cx);
-        controls.update(cx, |panel, cx| {
-            match startup::is_enabled() {
-                Ok(enabled) => {
-                    panel.startup_enabled = Some(enabled);
-                    panel.startup_error = None;
-                }
-                Err(error) => {
-                    panel.startup_enabled = None;
-                    panel.startup_error =
-                        Some(format!("Could not read the startup setting. {error:#}"));
-                }
-            }
-            cx.notify();
-        });
-        self.settings = Some(open_panel(controls, cx)?);
+        controls.update(cx, |panel, cx| panel.navigate(page, cx));
+        self.main_window = Some(open_panel(controls, cx)?);
         Ok(())
     }
 
@@ -253,7 +252,7 @@ impl TrayUi {
 }
 
 fn open_panel(panel: Entity<Panel>, cx: &mut App) -> Result<WindowHandle<Panel>> {
-    let bounds = Bounds::centered(None, size(px(700.), px(670.)), cx);
+    let bounds = Bounds::centered(None, size(px(700. + COMPACT_PANE_WIDTH), px(670.)), cx);
     let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -263,7 +262,7 @@ fn open_panel(panel: Entity<Panel>, cx: &mut App) -> Result<WindowHandle<Panel>>
                 ..Default::default()
             }),
             window_background: WINDOW_BACKDROP,
-            window_min_size: Some(size(px(480.), px(460.))),
+            window_min_size: Some(size(px(480. + COMPACT_PANE_WIDTH), px(460.))),
             ..Default::default()
         },
         |window, cx| {
@@ -271,7 +270,8 @@ fn open_panel(panel: Entity<Panel>, cx: &mut App) -> Result<WindowHandle<Panel>>
             window.on_window_should_close(cx, move |_, cx| {
                 on_close.update(cx, Panel::request_close).unwrap_or(true)
             });
-            panel.update(cx, |_, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.navigation.initialize_focus(cx);
                 cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                     .detach();
             });
@@ -286,7 +286,10 @@ fn open_panel(panel: Entity<Panel>, cx: &mut App) -> Result<WindowHandle<Panel>>
 pub(crate) struct Panel {
     updates: Option<Entity<Updates>>,
     pub(crate) theme_choice: ThemeChoice,
+    page: Page,
+    navigation: Navigation,
     theme_menu_open: bool,
+    theme_picker_focus: Option<ThemePickerFocus>,
     startup_enabled: Option<bool>,
     startup_error: Option<String>,
     displays: Vec<Display>,
@@ -316,20 +319,6 @@ fn slider_level(area: Bounds<Pixels>, x: Pixels) -> u32 {
 }
 
 impl Panel {
-    fn toggle_startup(&mut self, cx: &mut Context<Self>) {
-        let Some(enabled) = self.startup_enabled else {
-            return;
-        };
-        self.startup_error = match startup::set_enabled(!enabled) {
-            Ok(()) => {
-                self.startup_enabled = Some(!enabled);
-                None
-            }
-            Err(error) => Some(format!("Could not change the startup setting. {error:#}")),
-        };
-        cx.notify();
-    }
-
     pub(crate) fn active_displays(&self) -> impl Iterator<Item = &Display> {
         self.displays.iter().filter(|display| display.active)
     }
@@ -586,7 +575,30 @@ impl Panel {
         );
     }
 
-    pub(crate) fn brightness_slider(
+    pub(crate) fn brightness_control(
+        &self,
+        display: &Display,
+        level: u32,
+        theme: Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (slider, shown) = self.brightness_slider(display, level, theme, cx);
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap_3()
+            .child(slider)
+            .child(
+                theme
+                    .muted()
+                    .w(px(36.))
+                    .text_right()
+                    .child(format!("{shown}%")),
+            )
+    }
+
+    fn brightness_slider(
         &self,
         display: &Display,
         level: u32,
@@ -626,6 +638,13 @@ impl Panel {
         );
         let track = div()
             .id((ElementId::from(id), "slider"))
+            .role(Role::Slider)
+            .aria_label(format!("{} brightness", display.name))
+            .aria_min_numeric_value(0.)
+            .aria_max_numeric_value(100.)
+            .aria_numeric_value(f64::from(shown))
+            .aria_numeric_value_step(5.)
+            .group("slider")
             .relative()
             .flex_1()
             .h(px(26.))
@@ -657,34 +676,12 @@ impl Panel {
                 .size_full(),
             )
             .child(
-                div()
-                    .w_full()
-                    .h(px(4.))
-                    .rounded_full()
-                    .bg(theme.track)
-                    .child(
-                        div()
-                            .w(gpui::relative(shown as f32 / 100.))
-                            .h_full()
-                            .rounded_full()
-                            .bg(theme.accent),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .left(gpui::relative(shown as f32 / 100.))
-                    .ml(px(-10.))
-                    .size(px(20.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.stroke)
-                    .bg(theme.thumb)
-                    .child(div().size(px(10.)).rounded_full().bg(theme.accent)),
+                theme.slider_track(
+                    shown,
+                    self.brightness_drag
+                        .as_ref()
+                        .is_some_and(|(_, id)| id == &display.id),
+                ),
             )
             .when(enabled, |el| {
                 el.tab_index(0)
@@ -740,170 +737,31 @@ impl Panel {
     }
 
     fn display_row(&self, display: &Display, theme: Theme, wide: bool, cx: &Context<Self>) -> Div {
-        let mut row = theme
-            .card()
-            .gap_2()
-            .when(wide, |el| {
-                el.flex_row().min_h(px(64.)).items_center().gap_4()
-            })
-            .child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .when(wide, |el| el.flex_1())
-                    .items_center()
-                    .gap_3()
-                    .child(icon("\u{e7f4}", 18.))
-                    .child(div().min_w_0().truncate().child(display.name.clone())),
-            );
-        if let Some(level) = display.brightness {
-            let (slider, shown) = self.brightness_slider(display, level, theme, cx);
-            row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .when(wide, |el| el.w(px(300.)).flex_shrink_0())
-                    .gap_3()
-                    .child(slider)
-                    .child(
-                        theme
-                            .muted()
-                            .w(px(36.))
-                            .text_right()
-                            .child(format!("{shown}%")),
-                    ),
-            );
-        } else {
-            row = row.child(theme.muted().pl(px(30.)).child("Brightness unavailable"));
-        }
-        row
-    }
-
-    fn settings_heading(&self, theme: Theme, cx: &Context<Self>) -> Div {
-        let choice = self.theme_choice;
-        div()
-            .mb_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(page_title("Display settings"))
-                    .child(
-                        theme
-                            .styled_button(
-                                "theme",
-                                ButtonStyle::Standard,
-                                true,
-                                cx.listener(|panel, _, _, cx| {
-                                    panel.theme_menu_open = !panel.theme_menu_open;
-                                    cx.notify();
-                                }),
-                            )
-                            .child(icon(choice.glyph(), 14.))
-                            .child(format!("{} theme", choice.label()))
-                            .child(icon(
-                                if self.theme_menu_open {
-                                    "\u{e70e}"
-                                } else {
-                                    "\u{e70d}"
-                                },
-                                10.,
-                            )),
-                    ),
-            )
-            .when(self.theme_menu_open, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .self_end()
-                        .gap_1()
-                        .p_1()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(theme.stroke)
-                        .bg(theme.surface)
-                        .children(ThemeChoice::ALL.map(|option| {
-                            theme
-                                .styled_button(
-                                    (ElementId::from("theme-option"), option.label()),
-                                    if option == choice {
-                                        ButtonStyle::Accent
-                                    } else {
-                                        ButtonStyle::Subtle
-                                    },
-                                    true,
-                                    cx.listener(move |panel, _, _, cx| {
-                                        if panel.theme_choice != option {
-                                            match option.save() {
-                                                Ok(()) => panel.theme_choice = option,
-                                                Err(error) => panel.report_error(error),
-                                            }
-                                        }
-                                        panel.theme_menu_open = false;
-                                        cx.notify();
-                                    }),
-                                )
-                                .child(icon(option.glyph(), 14.))
-                                .child(option.label())
-                        })),
-                )
-            })
-    }
-
-    fn startup_row(&self, theme: Theme, cx: &Context<Self>) -> Div {
-        let is_on = self.startup_enabled == Some(true);
-        let (label, track, thumb) = if is_on {
-            ("On", theme.accent, theme.on_accent)
-        } else {
-            ("Off", theme.surface, theme.secondary)
+        let row = theme.control_row(
+            icon("\u{e7f4}", 20.),
+            display.name.clone(),
+            display
+                .brightness
+                .is_none()
+                .then(|| "Brightness unavailable".into()),
+        );
+        let Some(level) = display.brightness else {
+            return theme.control_card(row);
         };
-        theme
-            .card()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child("Start with Windows")
-                    .child(
-                        theme
-                            .styled_button(
-                                "start-with-windows",
-                                ButtonStyle::Subtle,
-                                self.startup_enabled.is_some(),
-                                cx.listener(|panel, _, _, cx| panel.toggle_startup(cx)),
-                            )
-                            .child(label)
-                            .child(
-                                div()
-                                    .w(px(40.))
-                                    .h(px(20.))
-                                    .flex()
-                                    .items_center()
-                                    .px(px(3.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(if is_on { track } else { theme.track })
-                                    .bg(track)
-                                    .when(is_on, |el| el.justify_end())
-                                    .child(div().size(px(12.)).rounded_full().bg(thumb)),
-                            ),
-                    ),
-            )
-            .when_some(self.startup_error.as_ref(), |el, error| {
-                el.child(theme.muted().text_color(theme.error).child(error.clone()))
-            })
+        let control = self.brightness_control(display, level, theme, cx);
+        if wide {
+            theme.control_card(row.child(div().flex().w(px(300.)).flex_shrink_0().child(control)))
+        } else {
+            theme
+                .control_card(row.min_h(px(38.)))
+                .gap_0()
+                .child(div().flex().pl(px(56.)).pr_4().pb_2().child(control))
+        }
     }
 
-    fn home(&self, theme: Theme, window: &Window, cx: &Context<Self>) -> Div {
+    fn home(&self, theme: Theme, content_width: f32, cx: &Context<Self>) -> Div {
         let enabled = !self.busy && !self.switching;
-        let wide = window.viewport_size().width >= px(610.);
+        let wide = content_width >= 610.;
         let custom = self
             .active
             .as_ref()
@@ -914,19 +772,13 @@ impl Panel {
                     .values()
                     .any(|saved| layout_matches(saved, current))
             });
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.update_card(theme, cx))
-            .child(self.settings_heading(theme, cx))
-            .child(self.startup_row(theme, cx).mb_3())
+        page("Display settings")
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(heading("Brightness"))
+                    .child(section_title("Brightness"))
                     .child(
                         theme
                             .styled_button(
@@ -941,7 +793,13 @@ impl Panel {
             )
             .when(
                 !self.busy && !self.displays.iter().any(|display| display.active),
-                |el| el.child(theme.card().child("No active displays found.")),
+                |el| {
+                    el.child(theme.control_card(theme.control_row(
+                        icon("\u{e7f4}", 20.),
+                        "No active displays found",
+                        None,
+                    )))
+                },
             )
             .children(
                 self.displays
@@ -951,12 +809,12 @@ impl Panel {
             )
             .child(
                 div()
-                    .mt_3()
+                    .mt_6()
                     .flex()
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().child(heading("Profiles")).when(custom, |el| {
+                    .child(div().child(section_title("Profiles")).when(custom, |el| {
                         el.child(theme.muted().child("Custom layout in use"))
                     }))
                     .child(
@@ -976,13 +834,11 @@ impl Panel {
                     .as_ref()
                     .is_some_and(|profiles| profiles.entries.is_empty()),
                 |el| {
-                    el.child(
-                        theme.card().child("No saved profiles").child(
-                            theme
-                                .muted()
-                                .child("Create a profile to save a display layout."),
-                        ),
-                    )
+                    el.child(theme.control_card(theme.control_row(
+                        icon("\u{e8a5}", 20.),
+                        "No saved profiles",
+                        Some("Create a profile to save a display layout.".into()),
+                    )))
                 },
             )
             .children(
@@ -997,26 +853,12 @@ impl Panel {
                         let id = ElementId::from(SharedString::from(name.clone()));
                         let edit_name = name.clone();
                         let apply_layout = saved.clone();
-                        theme.card().child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(icon("\u{e8a5}", 18.))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(name.clone()),
-                                        )
-                                        .when(active, |el| el.child(theme.muted().child("In use"))),
+                        theme.control_card(
+                            theme
+                                .control_row(
+                                    icon("\u{e8a5}", 20.),
+                                    name.clone(),
+                                    active.then(|| "In use".into()),
                                 )
                                 .child(
                                     div()
@@ -1051,6 +893,7 @@ impl Render for Panel {
             window.remove_window();
         }
         let theme = Theme::for_window(window, self.theme_choice);
+        let navigation = self.navigation.layout(window);
         div()
             .id("panel")
             .size_full()
@@ -1061,28 +904,31 @@ impl Render for Panel {
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(theme.text)
-            .on_action(|_: &NextControl, window, cx| window.focus_next(cx))
-            .on_action(|_: &PreviousControl, window, cx| window.focus_prev(cx))
-            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
-                if panel.theme_menu_open && event.keystroke.key == "escape" {
-                    panel.theme_menu_open = false;
-                    cx.stop_propagation();
-                    cx.notify();
+            .on_action(cx.listener(|panel, _: &NextControl, window, cx| {
+                panel.dismiss_theme_menu(window, cx);
+                if !panel.navigation.move_overlay_focus(false, window, cx) {
+                    window.focus_next(cx);
                 }
             }))
-            .child(titlebar(theme, window))
-            .child(
-                div()
-                    .id("content")
-                    .min_h_0()
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .p(px(PAGE_PADDING))
-                    .child(match &self.editor {
-                        Some(editor) => self.editor_page(editor, window, theme, cx),
-                        None => self.home(theme, window, cx),
-                    }),
+            .on_action(cx.listener(|panel, _: &PreviousControl, window, cx| {
+                panel.dismiss_theme_menu(window, cx);
+                if !panel.navigation.move_overlay_focus(true, window, cx) {
+                    window.focus_prev(cx);
+                }
+            }))
+            .on_key_down(
+                cx.listener(|panel, event: &gpui::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape"
+                        && (panel.dismiss_theme_menu(window, cx)
+                            || panel.dismiss_navigation(window, cx))
+                    {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
             )
+            .child(titlebar(theme, window, self.navigation_toggle(theme, cx)))
+            .child(self.navigation_view(navigation, theme, window, cx))
             .when_some(self.pending.as_ref(), |el, pending| {
                 let seconds = pending
                     .deadline
@@ -1150,7 +996,7 @@ impl Render for Panel {
     }
 }
 
-fn titlebar(theme: Theme, window: &Window) -> Div {
+fn titlebar(theme: Theme, window: &Window, navigation_toggle: impl IntoElement) -> Div {
     let maximize = if window.is_maximized() {
         "\u{e923}"
     } else {
@@ -1189,6 +1035,15 @@ fn titlebar(theme: Theme, window: &Window) -> Div {
         .when(!window.is_window_active(), |el| {
             el.text_color(theme.secondary)
         })
+        .child(
+            div()
+                .w(px(COMPACT_PANE_WIDTH))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(navigation_toggle),
+        )
         .child(
             div()
                 .id("titlebar-drag")

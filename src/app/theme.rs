@@ -4,8 +4,9 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
 use gpui::{
-    App, ClickEvent, Div, ElementId, Font, FontFallbacks, FontWeight, Rgba, Stateful, Window,
-    WindowAppearance, WindowBackgroundAppearance, div, font, prelude::*, px, rgb, rgba,
+    App, ClickEvent, Div, ElementId, Font, FontFallbacks, FontWeight, Rgba, Role, SharedString,
+    Stateful, Toggled, Window, WindowAppearance, WindowBackgroundAppearance, div, font, prelude::*,
+    px, relative, rgb, rgba,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
@@ -45,15 +46,7 @@ impl ThemeChoice {
         match self {
             Self::Light => "Light",
             Self::Dark => "Dark",
-            Self::System => "System",
-        }
-    }
-
-    pub(super) fn glyph(self) -> &'static str {
-        match self {
-            Self::Light => "\u{e706}",
-            Self::Dark => "\u{e708}",
-            Self::System => "\u{e7f4}",
+            Self::System => "Use system setting",
         }
     }
 
@@ -82,6 +75,9 @@ impl ThemeChoice {
 #[derive(Clone, Copy)]
 pub(crate) struct Theme {
     pub backdrop: Rgba,
+    pub(super) content_layer: Rgba,
+    pub(super) flyout: Rgba,
+    pub(super) nav_selected: Rgba,
     pub text: Rgba,
     pub secondary: Rgba,
     pub stroke: Rgba,
@@ -141,6 +137,9 @@ impl Theme {
             let accent = accent.unwrap_or_else(|| rgb(0x60cdff));
             Self {
                 backdrop,
+                content_layer: rgba(0xffffff08),
+                flyout: rgb(0x2c2c2c),
+                nav_selected: rgba(0xffffff12),
                 text: rgb(0xffffff),
                 secondary: rgb(0xc8c8c8),
                 stroke: rgba(0xffffff16),
@@ -162,6 +161,9 @@ impl Theme {
             let accent = accent.unwrap_or_else(|| rgb(0x005fb8));
             Self {
                 backdrop,
+                content_layer: rgba(0xffffff52),
+                flyout: rgb(0xf9f9f9),
+                nav_selected: rgba(0x0000000b),
                 text: rgb(0x1b1b1b),
                 secondary: rgb(0x505050),
                 stroke: rgba(0x00000018),
@@ -188,11 +190,41 @@ impl Theme {
             .flex_col()
             .flex_shrink_0()
             .gap_2()
-            .rounded(px(8.))
+            .rounded(px(4.))
             .border_1()
             .border_color(self.stroke)
             .bg(self.surface)
             .p(px(16.))
+    }
+
+    pub(super) fn control_row(
+        self,
+        leading: impl IntoElement,
+        title: impl Into<SharedString>,
+        description: Option<SharedString>,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_5()
+            .min_h(px(64.))
+            .px_4()
+            .py_2()
+            .child(leading)
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .child(div().truncate().child(title.into()))
+                    .when_some(description, |el, description| {
+                        el.child(self.muted().child(description))
+                    }),
+            )
+    }
+
+    pub(super) fn control_card(self, row: Div) -> Div {
+        self.card().p_0().child(row)
     }
 
     pub(crate) fn muted(self) -> Div {
@@ -239,6 +271,7 @@ impl Theme {
         };
         div()
             .id(id)
+            .role(Role::Button)
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -260,10 +293,163 @@ impl Theme {
                     .on_click(on_click)
             })
             .when(!enabled, |el| {
-                el.bg(self.pressed)
+                el.bg(self.control.alpha(0.35))
                     .border_color(self.stroke)
                     .text_color(self.disabled)
             })
+    }
+
+    pub(super) fn toggle_switch(
+        self,
+        id: &'static str,
+        label: &'static str,
+        on: Option<bool>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let checked = on == Some(true);
+        self.styled_button(id, ButtonStyle::Subtle, on.is_some(), on_click)
+            .px_1()
+            .gap_3()
+            .group("toggle-switch")
+            .role(Role::Switch)
+            .aria_label(label)
+            .aria_toggled(if checked {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .child(
+                div()
+                    .w(px(40.))
+                    .h(px(20.))
+                    .flex()
+                    .items_center()
+                    .px(px(3.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if checked { self.accent } else { self.track })
+                    .when(checked, |el| el.justify_end().bg(self.accent))
+                    .child(
+                        div()
+                            .id("switch-thumb")
+                            .size(px(12.))
+                            .rounded_full()
+                            .bg(if checked {
+                                self.on_accent
+                            } else {
+                                self.secondary
+                            })
+                            .group_hover("toggle-switch", |el| el.size(px(14.))),
+                    ),
+            )
+            .child(div().w(px(21.)).child(if checked { "On" } else { "Off" }))
+    }
+
+    pub(super) fn combo_button(
+        self,
+        id: impl Into<ElementId>,
+        label: &'static str,
+        value: impl Into<SharedString>,
+        open: bool,
+        enabled: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let value = value.into();
+        self.styled_button(id, ButtonStyle::Standard, enabled, on_click)
+            .min_w(px(166.))
+            .justify_between()
+            .role(Role::ComboBox)
+            .aria_label(label)
+            .aria_value(value.clone())
+            .aria_expanded(open)
+            .child(value)
+            .child(icon(if open { "\u{e70e}" } else { "\u{e70d}" }, 10.))
+    }
+
+    pub(super) fn combo_list(self, id: impl Into<ElementId>, label: &'static str) -> Stateful<Div> {
+        div()
+            .id(id)
+            .role(Role::ListBox)
+            .aria_label(label)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_1()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(self.stroke)
+            .bg(self.flyout)
+    }
+
+    pub(super) fn combo_option(
+        self,
+        id: impl Into<ElementId>,
+        selected: bool,
+        enabled: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        self.styled_button(id, ButtonStyle::Subtle, enabled, on_click)
+            .relative()
+            .justify_start()
+            .role(Role::ListBoxOption)
+            .aria_selected(selected)
+            .when(selected, |el| {
+                el.bg(self.nav_selected).child(self.selection_marker())
+            })
+    }
+
+    pub(super) fn selection_marker(self) -> Div {
+        div()
+            .absolute()
+            .left_0()
+            .top_1_2()
+            .mt(px(-8.))
+            .w(px(3.))
+            .h(px(16.))
+            .rounded_full()
+            .bg(self.accent)
+    }
+
+    pub(super) fn slider_track(self, level: u32, dragging: bool) -> Div {
+        let position = relative(level as f32 / 100.);
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .size_full()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(self.track)
+                    .child(div().w(position).h_full().rounded_full().bg(self.accent)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .left(position)
+                    .ml(px(-10.))
+                    .size(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(self.stroke)
+                    .bg(self.thumb)
+                    .child(
+                        div()
+                            .id("slider-thumb")
+                            .size(px(if dragging { 8. } else { 10. }))
+                            .rounded_full()
+                            .bg(self.accent)
+                            .when(!dragging, |el| {
+                                el.group_hover("slider", |el| el.size(px(14.)))
+                            }),
+                    ),
+            )
     }
 }
 
@@ -302,6 +488,20 @@ pub(crate) fn page_title(title: &str) -> Div {
         .font_family("Segoe UI Variable Display")
         .text_size(px(28.))
         .line_height(px(36.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title.to_owned())
+}
+
+pub(super) fn page(title: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(page_title(title).mb_4())
+}
+
+pub(super) fn section_title(title: &str) -> Div {
+    div()
         .font_weight(FontWeight::SEMIBOLD)
         .child(title.to_owned())
 }

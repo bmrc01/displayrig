@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::ensure;
 use gpui::{DragMoveEvent, Point, point};
 
+use super::theme::page_title;
 use super::*;
 use crate::displays::VideoMode;
 use crate::editor::{Draft, Rect, snap};
@@ -358,7 +359,7 @@ impl Panel {
     pub(super) fn editor_page(
         &self,
         editor: &Editor,
-        window: &Window,
+        content_width: f32,
         theme: Theme,
         cx: &Context<Self>,
     ) -> Div {
@@ -421,7 +422,7 @@ impl Panel {
                             ),
                     ),
             )
-            .child(self.arrangement(editor, window, theme, cx))
+            .child(self.arrangement(editor, content_width, theme, cx))
             .child(self.disabled_displays(editor, theme, cx))
             .children(
                 editor
@@ -453,12 +454,12 @@ impl Panel {
     fn arrangement(
         &self,
         editor: &Editor,
-        window: &Window,
+        content_width: f32,
         theme: Theme,
         cx: &Context<Self>,
     ) -> Div {
         let rectangles = editor.draft.rectangles();
-        let width = f32::from(window.viewport_size().width) - 2. * PAGE_PADDING;
+        let width = content_width - 2. * PAGE_PADDING;
         let height = 254.;
         let frame = LayoutFrame::fit(rectangles.values().copied(), width, height);
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -826,6 +827,7 @@ impl Panel {
             ),
         ] {
             let open = editor.menu == Some(setting);
+            let value = SharedString::from(value);
             section = section.child(
                 div()
                     .flex()
@@ -836,51 +838,38 @@ impl Panel {
                     .border_t_1()
                     .border_color(theme.stroke)
                     .child(label)
-                    .child(
-                        theme
-                            .styled_button(
-                                (ElementId::from(label), "setting"),
-                                ButtonStyle::Standard,
-                                !options.is_empty() && !self.busy,
-                                cx.listener(move |panel, _, _, cx| {
-                                    if let Some(editor) = panel.editor.as_mut() {
-                                        editor.menu = if editor.menu == Some(setting) {
-                                            None
-                                        } else {
-                                            Some(setting)
-                                        };
-                                        cx.notify();
-                                    }
-                                }),
-                            )
-                            .min_w(px(168.))
-                            .justify_between()
-                            .child(value)
-                            .child(icon(if open { "\u{e70e}" } else { "\u{e70d}" }, 12.)),
-                    ),
+                    .child(theme.combo_button(
+                        (ElementId::from(label), "setting"),
+                        label,
+                        value.clone(),
+                        open,
+                        !options.is_empty() && !self.busy,
+                        cx.listener(move |panel, _, _, cx| {
+                            if let Some(editor) = panel.editor.as_mut() {
+                                editor.menu = if editor.menu == Some(setting) {
+                                    None
+                                } else {
+                                    Some(setting)
+                                };
+                                cx.notify();
+                            }
+                        }),
+                    )),
             );
             if open {
                 section = section.child(
-                    div()
-                        .id((ElementId::from(label), "options"))
+                    theme
+                        .combo_list((ElementId::from(label), "options"), label)
                         .max_h(px(160.))
                         .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
                         .mb_2()
-                        .p_1()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme.stroke)
-                        .bg(theme.inset)
                         .children(options.into_iter().enumerate().map(
                             |(index, (label, change))| {
                                 let target = id.to_owned();
                                 theme
-                                    .styled_button(
+                                    .combo_option(
                                         ("mode-option", index),
-                                        ButtonStyle::Subtle,
+                                        value.as_str() == label,
                                         !self.busy,
                                         cx.listener(move |panel, _, _, cx| {
                                             if let Some(editor) = panel.editor.as_mut() {
@@ -889,7 +878,6 @@ impl Panel {
                                             }
                                         }),
                                     )
-                                    .justify_start()
                                     .child(label)
                             },
                         )),

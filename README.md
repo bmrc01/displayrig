@@ -6,31 +6,31 @@ DisplayRig helps you adjust monitor brightness and switch between display arrang
 
 ## Install and open
 
-Download the latest Windows x64 setup executable from the [releases page](https://github.com/bmrc01/displayrig/releases) and run it. Installed copies check for stable updates in the background. Use the update card at the top of Display settings to download an available update and see its progress. Select **Restart to update** when the download finishes, or let DisplayRig apply it the next time you launch the app. The installer is unsigned, so Windows may show a warning before it runs.
+Download the latest Windows x64 setup executable from the [releases page](https://github.com/bmrc01/displayrig/releases) and run it. Installed copies check for stable updates in the background. Open **Settings** and look under **About** for the installed version, update actions, and download progress. Select **Restart to update** when the download finishes, or let DisplayRig apply it the next time you launch the app. The installer is unsigned, so Windows may show a warning before it runs.
 
-Once DisplayRig is running, click its icon in the system tray to open the brightness controls. If you don't see the icon, look in the hidden icons area. Select **Display settings** in the popover, or right-click the tray icon to access Settings, saved profiles, and Quit.
+Once DisplayRig is running, click its icon in the system tray to open the brightness controls. If you don't see the icon, look in the hidden icons area. Select **Display settings** in the popover, or right-click the tray icon and select **Open**. The tray menu also contains **Profiles** and **Quit**.
 
-Turn on **Start with Windows** in Display settings to launch DisplayRig in the tray when you sign in to your Windows account. The setting is off by default.
+Select the gear at the bottom of the navigation pane to open **Settings**. In a narrow window, open the pane from the title bar first. Turn on **Start with Windows** to launch DisplayRig in the tray when you sign in to your Windows account. The setting is off by default. Settings also shows the installed version.
 
 ## Adjust brightness
 
-Drag a display's brightness slider or scroll over it in the tray popover or Settings. When the slider has keyboard focus, use the arrow keys for smaller steps.
+Drag a display's brightness slider or scroll over it in the tray popover or Display settings. When the slider has keyboard focus, use the arrow keys for smaller steps.
 
 Brightness controls appear for supported active displays. Built-in screens need Windows brightness support. For an external monitor, enable DDC/CI in the monitor's own menu and use a compatible connection. Some monitors or connections may not support brightness control.
 
-Use the theme button in Settings to choose **Light**, **Dark**, or **System**. **System** follows the Windows app theme.
+Use **App theme** in Settings to choose **Light**, **Dark**, or **Use system setting**. The last option follows the Windows app theme.
 
 ## Save and switch display profiles
 
 Profiles remember which displays are enabled, their arrangement, and settings such as orientation, resolution, refresh rate, and the main display.
 
-1. Open Settings from the tray and select **New profile**. The editor starts with your current Windows display arrangement.
+1. Open Display settings from the tray and select **New profile**. The editor starts with your current Windows display arrangement.
 2. Drag displays into position. Select a display to change its settings or make it the main display. Use **Enable** and **Disable** to choose which displays the profile uses.
 3. Name and **Save** the profile. Saving does not apply the layout.
-4. On the Settings home screen, select **Apply** beside the profile. You can also choose it from the tray icon's **Profiles** menu.
+4. In Display settings, select **Apply** beside the profile. You can also choose it from the tray icon's **Profiles** menu.
 5. Select **Keep changes** within 15 seconds. Otherwise, DisplayRig restores the previous arrangement. Select **Revert** to restore it immediately.
 
-Use **Edit** to change a saved profile. A profile marked **In use** matches the current Windows display settings. **Custom layout in use** means no saved profile matches. Settings refreshes when Windows reports a display change, and you can also select **Refresh**.
+Use **Edit** to change a saved profile. A profile marked **In use** matches the current Windows display settings. **Custom layout in use** means no saved profile matches. DisplayRig refreshes when Windows reports a display change, and you can also select **Refresh**.
 
 Each profile must have at least one enabled display, and every display enabled in the profile must be connected when you apply it. Profiles are saved for your Windows user account in `%LOCALAPPDATA%\DisplayRig\profiles.json`.
 

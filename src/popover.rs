@@ -173,21 +173,13 @@ impl Render for Popover {
                         .gap_1()
                         .child(div().truncate().child(display.name.clone()));
                     if let Some(level) = display.brightness {
-                        let (slider, shown) = panel.brightness_slider(display, level, theme, cx);
                         row.child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_3()
                                 .child(icon("\u{e706}", 16.))
-                                .child(slider)
-                                .child(
-                                    theme
-                                        .muted()
-                                        .w(px(36.))
-                                        .text_right()
-                                        .child(format!("{shown}%")),
-                                ),
+                                .child(panel.brightness_control(display, level, theme, cx)),
                         )
                     } else {
                         row.child(theme.muted().child("Brightness unavailable"))
@@ -246,7 +238,7 @@ impl Render for Popover {
                     .child(
                         theme
                             .styled_button("settings", ButtonStyle::Subtle, true, move |_, _, _| {
-                                let _ = send.try_send(Command::Settings);
+                                let _ = send.try_send(Command::Home);
                             })
                             .child(icon("\u{e713}", 16.))
                             .child("Display settings")
