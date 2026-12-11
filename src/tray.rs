@@ -20,11 +20,17 @@ use windows::core::{PCWSTR, w};
 
 use crate::displays;
 use crate::profiles::{Profiles, layout_matches};
+use crate::shortcuts::Chord;
 
 pub(crate) enum Command {
     Popover(Rect),
     Home,
     Profile(String),
+    DirectProfile(String),
+    ProfilePicker(Chord),
+    AdjustBrightness(i32),
+    Shortcut(i32, Chord),
+    ShortcutPreview(u64, Option<Chord>),
     Quit,
 }
 

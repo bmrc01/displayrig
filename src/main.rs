@@ -13,6 +13,8 @@ mod profile_dialog;
 #[cfg(windows)]
 mod profiles;
 #[cfg(windows)]
+mod shortcuts;
+#[cfg(windows)]
 mod startup;
 #[cfg(windows)]
 mod tray;

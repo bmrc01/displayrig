@@ -10,9 +10,12 @@ use crate::displays::{SCALE_PERCENTAGES, VideoMode};
 use crate::editor::{Draft, Rect, snap};
 use crate::profile_dialog;
 use crate::profiles::{DesktopMode, DisplaySettings, Orientation, RefreshRate};
+use crate::shortcuts::Chord;
 
 pub(super) struct Editor {
     draft: Draft,
+    // An explicit clear is staged as Some(None).
+    shortcut_change: Option<Option<Chord>>,
     modes: BTreeMap<String, Vec<VideoMode>>,
     drop_target: Option<Rect>,
     replace_main: bool,
@@ -27,6 +30,15 @@ enum Change {
 }
 
 impl Editor {
+    pub(super) fn shortcut_action(&self) -> ShortcutAction {
+        ShortcutAction::Profile(self.draft.original_name.clone().unwrap_or_default())
+    }
+
+    fn saved_shortcut(&self, profiles: Option<&Profiles>) -> Option<Chord> {
+        let name = self.draft.original_name.as_ref()?;
+        profiles?.shortcuts.profiles.get(name).copied()
+    }
+
     fn new(
         mut draft: Draft,
         mut modes: BTreeMap<String, Vec<VideoMode>>,
@@ -90,6 +102,7 @@ impl Editor {
             .map(str::to_owned);
         Self {
             draft,
+            shortcut_change: None,
             modes,
             replace_main: false,
             drop_target: None,
@@ -254,6 +267,28 @@ fn default_settings(
 }
 
 impl Panel {
+    pub(super) fn is_editing_profile(&self, name: &str) -> bool {
+        self.editor
+            .as_ref()
+            .and_then(|editor| editor.draft.original_name.as_deref())
+            == Some(name)
+    }
+
+    pub(super) fn stage_profile_shortcut(&mut self, chord: Option<Chord>) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            if let Some(chord) = chord
+                && let Some(profiles) = &self.profiles
+            {
+                profiles
+                    .shortcuts
+                    .validate_binding(&editor.shortcut_action(), chord)?;
+            }
+            let saved = editor.saved_shortcut(self.profiles.as_ref());
+            editor.shortcut_change = (chord != saved).then_some(chord);
+        }
+        Ok(())
+    }
+
     pub(super) fn open_editor(&mut self, name: Option<String>, cx: &mut Context<Self>) {
         let layout = if let Some(name) = &name {
             self.profiles
@@ -279,6 +314,7 @@ impl Panel {
             },
             |panel, (modes, layout, name), _| {
                 if let Some(profiles) = &panel.profiles {
+                    panel.shortcut_edit_error = None;
                     panel.editor = Some(Editor::new(
                         Draft {
                             name: name.clone().unwrap_or_default(),
@@ -321,6 +357,9 @@ impl Panel {
     }
 
     fn save_editor(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.switching || self.shortcut_capture.is_some() {
+            return;
+        }
         let Some(editor) = &self.editor else { return };
         if editor.draft.name.is_empty() {
             self.ask_name(true, cx);
@@ -329,6 +368,11 @@ impl Panel {
         let name = editor.draft.name.clone();
         let original = editor.draft.original_name.clone();
         let layout = editor.draft.layout.clone();
+        let shortcut_change = editor.shortcut_change;
+        let shortcut_to_register = shortcut_change.flatten();
+        // Keep the registered owner until the profile rename is saved.
+        let registration_action =
+            ShortcutAction::Profile(original.clone().unwrap_or_else(|| name.clone()));
         let message = format!("{name} saved.");
         self.work(
             "Saving profile…",
@@ -346,12 +390,27 @@ impl Panel {
                         "A profile with that name already exists."
                     );
                 }
+                if let Some(chord) = shortcut_change {
+                    profiles
+                        .shortcuts
+                        .set(&ShortcutAction::Profile(name.clone()), chord)?;
+                }
                 profiles.entries.insert(name, layout);
-                profiles.save()?;
+                if shortcut_to_register.is_none() {
+                    profiles.save()?;
+                }
                 Ok(profiles)
             },
             move |panel, profiles, _| {
+                if let Some(chord) = shortcut_to_register
+                    && let Err(error) =
+                        panel.save_with_shortcut(&profiles, &registration_action, chord)
+                {
+                    panel.report_error(error);
+                    return;
+                }
                 panel.profiles = Some(profiles);
+                panel.sync_shortcuts();
                 panel.editor = None;
                 panel.status = message;
             },
@@ -367,7 +426,10 @@ impl Panel {
         window: &Window,
         cx: &Context<Self>,
     ) -> Div {
-        let can_edit = !self.busy;
+        let can_edit = !self.busy && !self.switching && self.shortcut_capture.is_none();
+        let chord = editor
+            .shortcut_change
+            .unwrap_or_else(|| editor.saved_shortcut(self.profiles.as_ref()));
         let title = if editor.draft.name.is_empty() {
             "New profile"
         } else {
@@ -426,6 +488,7 @@ impl Panel {
                             ),
                     ),
             )
+            .child(self.shortcut_row(ShortcutTarget::Profile, chord, theme, cx))
             .child(self.arrangement(editor, content_width, theme, cx))
             .child(self.disabled_displays(editor, theme, cx))
             .children(

@@ -255,10 +255,16 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    pub fn keep(&self) -> Result<()> {
+    pub fn commit(&self) -> Result<()> {
         // Windows saves DPI changes when set. Only the previewed topology needs committing.
-        if let Some(current) = &self.current {
-            current.apply(true)?;
+        if let Some(current) = &self.current
+            && let Err(error) = current.apply(true)
+        {
+            self.restore().with_context(|| {
+                format!("Could not keep changes. {error:#}. Could not restore the previous display settings")
+            })?;
+            return Err(error
+                .context("Could not keep changes. The previous display settings were restored."));
         }
         Ok(())
     }

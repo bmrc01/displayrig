@@ -7,6 +7,8 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
+use crate::shortcuts::ShortcutSettings;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Orientation {
@@ -131,6 +133,8 @@ fn settings_match(requested: &Layout, actual: &Layout, compare_scale: bool) -> b
 pub(crate) struct Profiles {
     #[serde(deserialize_with = "read_entries")]
     pub entries: BTreeMap<String, Layout>,
+    #[serde(default, skip_serializing_if = "ShortcutSettings::is_default")]
+    pub shortcuts: ShortcutSettings,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +193,9 @@ impl Profiles {
             .entries
             .remove(old)
             .context("The profile could not be found.")?;
+        if let Some(shortcut) = self.shortcuts.profiles.remove(old) {
+            self.shortcuts.profiles.insert(new.clone(), shortcut);
+        }
         self.entries.insert(new, layout);
         Ok(())
     }
@@ -211,6 +218,7 @@ impl Profiles {
                                 })
                             })
                             .collect(),
+                        shortcuts: ShortcutSettings::default(),
                     },
                 })
             }
@@ -391,6 +399,7 @@ mod tests {
     fn reads_orientation_only_named_profiles() -> Result<()> {
         let profiles: Profiles =
             serde_json::from_str(r#"{"entries":{"Desk":{"aoc":"portrait","other":null}}}"#)?;
+        assert!(profiles.shortcuts.is_default());
         assert_eq!(
             profiles.entries["Desk"]["aoc"].orientation,
             Some(Orientation::Portrait)
@@ -419,12 +428,26 @@ mod tests {
                     Layout::from([("projector".into(), DisplaySettings::default())]),
                 ),
             ]),
+            ..Profiles::default()
         };
+        let shortcut = profiles
+            .shortcuts
+            .chord(&crate::shortcuts::Action::Picker)
+            .unwrap();
+        profiles
+            .shortcuts
+            .set(&crate::shortcuts::Action::Picker, None)?;
+        profiles.shortcuts.set(
+            &crate::shortcuts::Action::Profile("Desk".into()),
+            Some(shortcut),
+        )?;
         assert!(profiles.rename("Desk", "Projector".into()).is_err());
         assert_eq!(profiles.entries.get("Desk"), Some(&original));
         profiles.rename("Desk", "Work".into())?;
         assert_eq!(profiles.entries.get("Work"), Some(&original));
         assert!(!profiles.entries.contains_key("Desk"));
+        assert_eq!(profiles.shortcuts.profiles.get("Work"), Some(&shortcut));
+        assert!(!profiles.shortcuts.profiles.contains_key("Desk"));
         Ok(())
     }
 }

@@ -34,6 +34,20 @@ Use **Edit** to change a saved profile. A profile marked **In use** matches the 
 
 Each profile must have at least one enabled display, and every display enabled in the profile must be connected when you apply it. Profiles are saved for your Windows user account in `%LOCALAPPDATA%\DisplayRig\profiles.json`.
 
+## Use shortcuts
+
+Open **Shortcuts** from the main navigation to change global shortcuts. Select the current keys or **Assign shortcut**, press a combination, and select **Save**. **Reset** restores the default and **Clear** removes the shortcut. Global shortcuts work whenever DisplayRig is running in the tray.
+
+| Default | Action |
+| --- | --- |
+| Ctrl+Alt+Shift+↓ | Decrease brightness |
+| Ctrl+Alt+Shift+↑ | Increase brightness |
+| Ctrl+Alt+Shift+P | Open the profile picker |
+
+Hold a brightness shortcut to repeat it. Each supported active display changes from its current level by the configured **Brightness step**, which defaults to 5 percentage points. For the profile picker, hold the shortcut's modifiers and press its last key repeatedly to cycle. Release a modifier to apply the selected profile, or press Esc to cancel. In the confirmation popup, press Enter to keep the layout or Esc to restore the previous layout. DisplayRig reverts after 15 seconds if you leave it unconfirmed.
+
+To apply a profile immediately with a shortcut, open **New profile** or **Edit** in Display settings. Set **Shortcut to apply**, then save the profile. The assigned keys appear next to the profile and on the **Shortcuts** page, where **Edit profile** takes you back to the editor. Each shortcut uses Windows, Ctrl, Alt, or Shift with another key. DisplayRig shows a conflict if another action already uses the combination or Windows cannot register it.
+
 ## Build from source
 
 Install [Rust with rustup](https://rustup.rs/) and the MSVC C++ build tools with a Windows SDK. From a Windows terminal in the repository, run:

@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use gpui::{Context, Task};
 
-use super::Panel;
+use super::{BRIGHTNESS_SESSION, Panel};
 
 const READBACK_DELAY: Duration = Duration::from_millis(250);
 
@@ -21,6 +21,36 @@ enum BrightnessRequest {
 }
 
 impl Panel {
+    pub(super) fn shortcut_brightness(
+        &mut self,
+        direction: i32,
+        headless: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = direction * self.shortcut_step();
+        let now = Instant::now();
+        let previous = self.last_brightness_shortcut.replace(now);
+        if headless && previous.is_none_or(|time| now.duration_since(time) >= BRIGHTNESS_SESSION) {
+            self.request_refresh(cx);
+        }
+        if self.busy || self.switching || self.refresh_pending {
+            self.queued_brightness.push(delta);
+        } else {
+            self.step_all_brightness(delta, cx);
+        }
+    }
+
+    pub(super) fn step_all_brightness(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let ids: Vec<_> = self
+            .active_displays()
+            .filter(|display| display.brightness_control.is_some() && display.brightness.is_some())
+            .map(|display| display.id.clone())
+            .collect();
+        for id in ids {
+            self.step_brightness(&id, delta, cx);
+        }
+    }
+
     pub(super) fn brightness_in_flight(&self) -> bool {
         self.brightness_updates
             .values()

@@ -50,7 +50,7 @@ pub(super) struct Navigation {
     open: bool,
     manually_closed: bool,
     transition: Option<PaneTransition>,
-    focus: Option<[FocusHandle; 3]>,
+    focus: Option<[FocusHandle; 4]>,
 }
 
 struct PaneTransition {
@@ -191,6 +191,7 @@ impl Navigation {
 pub(super) enum Page {
     #[default]
     Home,
+    Shortcuts,
     Settings,
 }
 
@@ -198,6 +199,7 @@ impl Panel {
     pub(super) fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         self.dropdown = None;
+        self.shortcut_capture = None;
         self.navigation.dismiss(!cx.reduce_motion());
         if page == Page::Settings {
             match startup::is_enabled() {
@@ -248,6 +250,11 @@ impl Panel {
                 "settings-page",
                 &self.settings_scroll,
                 self.settings_page(theme, window, cx),
+            ),
+            Page::Shortcuts => (
+                "shortcuts-page",
+                &self.shortcuts_scroll,
+                self.shortcuts_page(theme, window, cx),
             ),
         };
         div()
@@ -334,6 +341,7 @@ impl Panel {
                 true,
                 cx.listener(|panel, _, _, cx| {
                     panel.dropdown = None;
+                    panel.shortcut_capture = None;
                     panel.navigation.toggle(!cx.reduce_motion());
                     cx.notify();
                 }),
@@ -369,6 +377,14 @@ impl Panel {
             .pt_1()
             .pb_2()
             .child(self.navigation_item(Page::Home, "Home", "\u{e80f}", show_labels, theme, cx))
+            .child(self.navigation_item(
+                Page::Shortcuts,
+                "Shortcuts",
+                "\u{e765}",
+                show_labels,
+                theme,
+                cx,
+            ))
             .child(div().flex_1())
             .child(self.navigation_item(
                 Page::Settings,
@@ -409,7 +425,13 @@ impl Panel {
             .aria_label(label)
             .aria_selected(selected)
             .when_some(self.navigation.focus.as_ref(), |el, focus| {
-                el.track_focus(&focus[if page == Page::Home { 1 } else { 2 }])
+                el.track_focus(
+                    &focus[match page {
+                        Page::Home => 1,
+                        Page::Shortcuts => 2,
+                        Page::Settings => 3,
+                    }],
+                )
             })
             .when(selected, |el| {
                 el.bg(theme.nav_selected).child(theme.selection_marker())
