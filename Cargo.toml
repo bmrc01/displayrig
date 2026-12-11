@@ -24,7 +24,7 @@ tempfile = "3"
 tray-icon = { version = "0.21", default-features = false }
 velopack = "=1.2.161"
 winreg = "0.56"
-windows = { version = "0.61", features = [
+windows = { version = "0.62", features = [
     "UI_ViewManagement",
     "Win32_Devices_Display",
     "Win32_Graphics_Dwm",
