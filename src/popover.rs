@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 
 use crate::app::Panel;
+use crate::app::scrollbar::Scrollbar;
 use crate::app::theme::{BODY_FONT, ButtonStyle, Theme, WINDOW_BACKDROP, icon};
 use crate::displays;
 use crate::tray::Command;
@@ -25,6 +26,7 @@ const MARGIN: f32 = 8.;
 pub(crate) struct Popover {
     controls: Entity<Panel>,
     focus: FocusHandle,
+    scrollbar: Scrollbar,
     send: Sender<Command>,
 }
 
@@ -70,6 +72,7 @@ pub(crate) fn open(
                 Popover {
                     controls,
                     focus,
+                    scrollbar: Scrollbar::default(),
                     send,
                 }
             })
@@ -157,9 +160,6 @@ impl Render for Popover {
                 .id("active-displays")
                 .flex()
                 .flex_col()
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
                 .py(px(BODY_PADDING))
                 .px_4()
                 .gap(px(ROW_GAP))
@@ -223,7 +223,7 @@ impl Render for Popover {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Brightness"),
             )
-            .child(rows)
+            .child(self.scrollbar.wrap(rows, theme))
             .child(
                 div()
                     .h(px(FOOTER_HEIGHT))

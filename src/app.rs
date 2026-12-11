@@ -21,11 +21,13 @@ use gpui::{
 mod brightness;
 mod editor_view;
 mod navigation;
+pub(crate) mod scrollbar;
 pub(crate) mod theme;
 mod update_view;
 use brightness::BrightnessUpdate;
 use editor_view::Editor;
 use navigation::{COMPACT_PANE_WIDTH, Navigation, Page, ThemePickerFocus};
+use scrollbar::Scrollbar;
 use theme::{
     BODY_FONT, ButtonStyle, Theme, ThemeChoice, WINDOW_BACKDROP, icon, page, section_title,
 };
@@ -89,6 +91,8 @@ pub(crate) fn run() {
                                 panel.editor = None;
                                 panel.close_requested = false;
                                 panel.navigation = Navigation::default();
+                                panel.home_scroll = Scrollbar::default();
+                                panel.settings_scroll = Scrollbar::default();
                                 panel.theme_menu_open = false;
                             });
                         }
@@ -288,6 +292,8 @@ pub(crate) struct Panel {
     pub(crate) theme_choice: ThemeChoice,
     page: Page,
     navigation: Navigation,
+    home_scroll: Scrollbar,
+    settings_scroll: Scrollbar,
     theme_menu_open: bool,
     theme_picker_focus: Option<ThemePickerFocus>,
     startup_enabled: Option<bool>,

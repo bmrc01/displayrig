@@ -274,15 +274,20 @@ impl Panel {
         cx: &Context<Self>,
     ) -> Div {
         let content_width = f32::from(window.viewport_size().width) - layout.inset;
-        let (id, content) = match self.page {
+        let (id, scroll, content) = match self.page {
             Page::Home => (
                 "home-page",
+                &self.home_scroll,
                 match &self.editor {
                     Some(editor) => self.editor_page(editor, content_width, theme, cx),
                     None => self.home(theme, content_width, cx),
                 },
             ),
-            Page::Settings => ("settings-page", self.settings_page(theme, cx)),
+            Page::Settings => (
+                "settings-page",
+                &self.settings_scroll,
+                self.settings_page(theme, cx),
+            ),
         };
         div()
             .relative()
@@ -300,17 +305,17 @@ impl Panel {
                 )
             })
             .child(
-                div()
-                    .id(id)
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_y_scroll()
-                    .border_t_1()
-                    .when(layout.inset > 0., |el| el.rounded_tl(px(8.)).border_l_1())
-                    .border_color(theme.stroke)
-                    .bg(theme.content_layer)
-                    .p(px(PAGE_PADDING))
-                    .child(content),
+                scroll.wrap(
+                    div()
+                        .id(id)
+                        .border_t_1()
+                        .when(layout.inset > 0., |el| el.rounded_tl(px(8.)).border_l_1())
+                        .border_color(theme.stroke)
+                        .bg(theme.content_layer)
+                        .p(px(PAGE_PADDING))
+                        .child(content),
+                    theme,
+                ),
             )
             .when(layout.overlay, |el| {
                 let dismiss = cx.listener(|panel, _: &gpui::MouseDownEvent, window, cx| {
