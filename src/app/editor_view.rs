@@ -693,14 +693,13 @@ impl Panel {
         let main_id = id.to_owned();
         let disable_id = id.to_owned();
         let (orientation, resolution, refresh) = mode_options(editor, id, *settings);
-        let mut section = theme.card().gap_0().child(
+        let mut section = theme.card().child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .flex_wrap()
                 .gap_2()
-                .pb_3()
                 .child(heading(&self.display_name(id)))
                 .child(
                     div()
@@ -798,6 +797,7 @@ impl Panel {
         }
         let controls = [
             (
+                "\u{e7ad}",
                 "Orientation",
                 settings
                     .orientation
@@ -806,6 +806,7 @@ impl Panel {
                 orientation,
             ),
             (
+                "\u{e7f4}",
                 "Resolution",
                 settings
                     .resolution()
@@ -813,6 +814,7 @@ impl Panel {
                 resolution,
             ),
             (
+                "\u{e823}",
                 "Refresh rate",
                 settings
                     .refresh_rate
@@ -820,34 +822,31 @@ impl Panel {
                 refresh,
             ),
         ];
-        for (label, value, options) in controls {
-            let target = id.to_owned();
-            let control = Dropdown {
-                label,
-                value,
-                options,
-                width: 180.,
-                enabled: !self.busy,
-            }
-            .render(self, theme, window, cx, move |panel, change, _| {
-                if let Some(editor) = panel.editor.as_mut() {
-                    editor.change(&target, change);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(section)
+            .children(controls.into_iter().map(|(glyph, label, value, options)| {
+                let target = id.to_owned();
+                let control = Dropdown {
+                    label,
+                    value,
+                    options,
+                    width: 180.,
+                    enabled: !self.busy,
                 }
-            });
-            section = section.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(theme.stroke)
-                    .child(label)
-                    .child(control),
-            );
-        }
-        section
+                .render(self, theme, window, cx, move |panel, change, _| {
+                    if let Some(editor) = panel.editor.as_mut() {
+                        editor.change(&target, change);
+                    }
+                });
+                theme.control_card(
+                    theme
+                        .control_row(icon(glyph, 20.), label, None)
+                        .child(control),
+                )
+            }))
     }
 }
 
