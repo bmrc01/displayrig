@@ -134,7 +134,6 @@ impl<T: Copy + 'static> Dropdown<T> {
                         .flex()
                         .flex_col()
                         .gap(px(OPTION_GAP))
-                        .when(layout.height < popup_height(count), |el| el.pr(px(8.)))
                         .children(options.into_iter().enumerate().map(
                             |(index, (text, option))| {
                                 let on_select = Rc::clone(&on_select);
@@ -181,7 +180,7 @@ impl<T: Copy + 'static> Dropdown<T> {
                     .on_mouse_down_out(cx.listener(|panel, _, window, cx| {
                         panel.dismiss_dropdown(window, cx);
                     }))
-                    .child(menu.scroll.wrap(rows, theme));
+                    .child(menu.scroll.wrap_dropdown(rows, theme));
                 el.child(deferred(
                     anchored()
                         .offset(point(px(0.), layout.top_offset))

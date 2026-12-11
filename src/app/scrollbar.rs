@@ -20,8 +20,17 @@ impl Scrollbar {
     }
 
     pub(crate) fn wrap(&self, viewport: Stateful<Div>, theme: Theme) -> Div {
+        self.wrap_viewport(viewport, theme, false)
+    }
+
+    pub(super) fn wrap_dropdown(&self, viewport: Stateful<Div>, theme: Theme) -> Div {
+        self.wrap_viewport(viewport, theme, true)
+    }
+
+    fn wrap_viewport(&self, viewport: Stateful<Div>, theme: Theme, dropdown: bool) -> Div {
         let scroll = self.scroll.clone();
         let drag_origin = Rc::clone(&self.drag_origin);
+        let vertical_inset = px(if dropdown { 12. } else { 4. });
         let bar = canvas(
             {
                 let scroll = scroll.clone();
@@ -46,11 +55,20 @@ impl Scrollbar {
                 };
                 let hovered = hitbox.is_hovered(window);
                 let expanded = hovered || drag_origin.get().is_some();
-                let thumb_width = px(if expanded { 6. } else { 3. });
-                let thumb_bounds = Bounds::new(
-                    point(hitbox.center().x - thumb_width / 2., thumb.top),
-                    size(thumb_width, thumb.height),
-                );
+                let thumb_width = if expanded {
+                    px(6.)
+                } else if dropdown {
+                    px(2.)
+                } else {
+                    px(3.)
+                };
+                let thumb_x = if dropdown {
+                    hitbox.bounds.right() - thumb_width
+                } else {
+                    hitbox.center().x - thumb_width / 2.
+                };
+                let thumb_bounds =
+                    Bounds::new(point(thumb_x, thumb.top), size(thumb_width, thumb.height));
                 if expanded {
                     window.paint_quad(fill(hitbox.bounds, theme.hover).corner_radii(px(5.)));
                 }
@@ -112,10 +130,10 @@ impl Scrollbar {
             },
         )
         .absolute()
-        .top(px(4.))
-        .bottom(px(4.))
-        .right(px(1.))
-        .w(px(12.));
+        .top(vertical_inset)
+        .bottom(vertical_inset)
+        .right(px(if dropdown { 0. } else { 1. }))
+        .w(px(if dropdown { 8. } else { 12. }));
 
         div()
             .relative()
