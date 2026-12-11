@@ -4,6 +4,8 @@
 
 DisplayRig helps you adjust monitor brightness and switch between display arrangements on Windows. Save a layout for your desk, another for a TV or projector, and switch between them from the system tray.
 
+![DisplayRig showing display profiles, tray brightness controls, and keyboard shortcuts](assets/displayrig-screens.png)
+
 ## Install and open
 
 Download the latest Windows x64 setup executable from the [releases page](https://github.com/bmrc01/displayrig/releases) and run it. Installed copies check for stable updates in the background. Open **Settings** and look under **About** for the installed version, update actions, and download progress. Select **Restart to update** when the download finishes, or let DisplayRig apply it the next time you launch the app. The installer is unsigned, so Windows may show a warning before it runs.
