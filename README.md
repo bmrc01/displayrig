@@ -22,7 +22,7 @@ Use **App theme** in Settings to choose **Light**, **Dark**, or **Use system set
 
 ## Save and switch display profiles
 
-Profiles remember which displays are enabled, their arrangement, and settings such as orientation, resolution, refresh rate, and the main display.
+Profiles remember which displays are enabled, their arrangement, and settings such as orientation, resolution, Windows scaling, refresh rate, and the main display.
 
 1. Open Display settings from the tray and select **New profile**. The editor starts with your current Windows display arrangement.
 2. Drag displays into position. Select a display to change its settings or make it the main display. Use **Enable** and **Disable** to choose which displays the profile uses.

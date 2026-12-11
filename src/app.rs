@@ -548,14 +548,14 @@ impl Panel {
             if keep { "Keeping changes…" } else { "Restoring previous layout…" },
             move || {
                 let result = if keep {
-                    preview.current.apply(true).or_else(|error| {
-                        preview.previous.apply(false).map_err(|restore| {
-                            anyhow::anyhow!("Could not keep changes. {error:#}. Could not restore the prior layout. {restore:#}")
+                    preview.keep().or_else(|error| {
+                        preview.restore().map_err(|restore| {
+                            anyhow::anyhow!("Could not keep changes. {error:#}. Could not restore the previous display settings. {restore:#}")
                         })?;
-                        Err(error.context("Could not keep changes. The previous layout was restored."))
+                        Err(error.context("Could not keep changes. The previous display settings were restored."))
                     })
                 } else {
-                    preview.previous.apply(false).map_err(|error| error.context("Could not restore the previous layout"))
+                    preview.restore().map_err(|error| error.context("Could not restore the previous display settings"))
                 };
                 Ok((result, displays::scan()))
             },

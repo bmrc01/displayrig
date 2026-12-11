@@ -6,7 +6,7 @@ use gpui::{DragMoveEvent, Point, point};
 use super::dropdown::Dropdown;
 use super::theme::page_title;
 use super::*;
-use crate::displays::VideoMode;
+use crate::displays::{SCALE_PERCENTAGES, VideoMode};
 use crate::editor::{Draft, Rect, snap};
 use crate::profile_dialog;
 use crate::profiles::{DesktopMode, DisplaySettings, Orientation, RefreshRate};
@@ -22,6 +22,7 @@ pub(super) struct Editor {
 enum Change {
     Orientation(Orientation),
     Resolution(u32, u32),
+    Scale(Option<u32>),
     Refresh(Option<(RefreshRate, bool)>),
 }
 
@@ -169,6 +170,18 @@ impl Editor {
                     }
                 }
             }
+            Change::Scale(percent) => {
+                settings.scale_percent = percent;
+                if let Some(mode) = settings.mode {
+                    // Mirrored displays share a Windows desktop source and its DPI.
+                    for settings in self.draft.layout.values_mut() {
+                        if settings.mode == Some(mode) {
+                            settings.scale_percent = percent;
+                        }
+                    }
+                }
+                repair = false;
+            }
             Change::Refresh(refresh) => {
                 settings.refresh_rate = refresh.map(|(rate, _)| rate);
                 settings.nominal_refresh_rate = refresh.is_some_and(|(_, nominal)| nominal);
@@ -235,6 +248,7 @@ fn default_settings(
             }),
             refresh_rate: Some(preferred.rate),
             nominal_refresh_rate: preferred.nominal,
+            ..Default::default()
         })
     })
 }
@@ -693,6 +707,29 @@ impl Panel {
         let main_id = id.to_owned();
         let disable_id = id.to_owned();
         let (orientation, resolution, refresh) = mode_options(editor, id, *settings);
+        let mut scales = self
+            .displays
+            .iter()
+            .find(|display| display.id == id)
+            .map_or(SCALE_PERCENTAGES.as_slice(), |display| {
+                if display.settings.resolution() == settings.resolution() {
+                    display.scale_options()
+                } else {
+                    // Windows can report a different range once the new mode is active.
+                    &SCALE_PERCENTAGES
+                }
+            })
+            .to_vec();
+        scales.extend(settings.scale_percent);
+        scales.sort_unstable();
+        scales.dedup();
+        let scaling = std::iter::once(("Leave unchanged".into(), Change::Scale(None)))
+            .chain(
+                scales
+                    .into_iter()
+                    .map(|percent| (format!("{percent}%"), Change::Scale(Some(percent)))),
+            )
+            .collect();
         let mut section = theme.card().child(
             div()
                 .flex()
@@ -812,6 +849,14 @@ impl Panel {
                     .resolution()
                     .map_or("Windows default".into(), |(w, h)| format!("{w} × {h}")),
                 resolution,
+            ),
+            (
+                "\u{e8a3}",
+                "Scale",
+                settings
+                    .scale_percent
+                    .map_or("Leave unchanged".into(), |percent| format!("{percent}%")),
+                scaling,
             ),
             (
                 "\u{e823}",

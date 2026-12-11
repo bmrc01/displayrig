@@ -11,10 +11,14 @@ use windows::core::PCWSTR;
 
 use crate::profiles::{
     DesktopMode, DisplaySettings, Layout, Orientation, RefreshRate, layout_matches,
+    topology_matches,
 };
 
 mod brightness_control;
+mod scaling;
 pub(crate) use brightness_control::BrightnessControl;
+pub(crate) use scaling::SCALE_PERCENTAGES;
+use scaling::Scaling;
 
 // winuser.h masks/sentinels omitted by the Windows metadata.
 const PATH_ACTIVE: u32 = 1;
@@ -26,8 +30,19 @@ pub(crate) struct Display {
     pub name: String,
     pub active: bool,
     pub settings: DisplaySettings,
+    scaling: Option<Scaling>,
     pub brightness: Option<u32>,
     pub brightness_control: Option<Arc<BrightnessControl>>,
+}
+
+impl Display {
+    pub fn scale_options(&self) -> &'static [u32] {
+        if self.active {
+            self.scaling.map(Scaling::options).unwrap_or_default()
+        } else {
+            &SCALE_PERCENTAGES
+        }
+    }
 }
 
 pub(crate) struct Snapshot {
@@ -210,7 +225,7 @@ pub(crate) fn scan() -> Result<Snapshot> {
     })
 }
 
-pub(crate) struct Configuration {
+struct Configuration {
     paths: Vec<DISPLAYCONFIG_PATH_INFO>,
     modes: Vec<DISPLAYCONFIG_MODE_INFO>,
 }
@@ -222,7 +237,7 @@ impl Configuration {
         Ok(Self { paths, modes })
     }
 
-    pub fn apply(&self, persist: bool) -> Result<()> {
+    fn apply(&self, persist: bool) -> Result<()> {
         let flags = if persist {
             SDC_APPLY | SDC_SAVE_TO_DATABASE
         } else {
@@ -233,44 +248,152 @@ impl Configuration {
 }
 
 pub(crate) struct Preview {
-    pub previous: Configuration,
-    pub current: Configuration,
+    previous: Option<Configuration>,
+    current: Option<Configuration>,
+    scaling_changes: Vec<ScaleChange>,
     pub layout: Layout,
+}
+
+impl Preview {
+    pub fn keep(&self) -> Result<()> {
+        // Windows saves DPI changes when set. Only the previewed topology needs committing.
+        if let Some(current) = &self.current {
+            current.apply(true)?;
+        }
+        Ok(())
+    }
+
+    pub fn restore(&self) -> Result<()> {
+        restore(self.previous.as_ref(), &self.scaling_changes)
+    }
 }
 
 pub(crate) fn preview(enabled: &Layout) -> Result<Option<Preview>> {
     ensure!(!enabled.is_empty(), "Keep at least one display enabled.");
     let topology = enumerate(QDC_ALL_PATHS)?;
-    if layout_matches(enabled, &topology.active_layout()?) {
+    let active = topology.active_layout()?;
+    if layout_matches(enabled, &active) {
         return Ok(None);
     }
-    let (paths, modes) = build_paths(enabled, &topology)?;
-    set_config(&paths, &modes, SDC_VALIDATE)
-        .context("Windows rejected this display configuration")?;
-    let previous = Configuration::capture()?;
+
+    let mut previous = None;
+    let mut scaling_changes = Vec::new();
     let result = (|| {
-        set_config(&paths, &modes, SDC_APPLY)
-            .context("Windows could not apply the display configuration")?;
-        let layout = enumerate(QDC_ONLY_ACTIVE_PATHS)?.active_layout()?;
+        let topology_changed = !topology_matches(enabled, &active);
+        let updated;
+        let topology = if topology_changed {
+            let (paths, modes) = build_paths(enabled, &topology)?;
+            set_config(&paths, &modes, SDC_VALIDATE)
+                .context("Windows rejected this display configuration")?;
+            previous = Some(Configuration::capture()?);
+            set_config(&paths, &modes, SDC_APPLY)
+                .context("Windows could not apply the display configuration")?;
+            updated = enumerate(QDC_ONLY_ACTIVE_PATHS)?;
+            &updated
+        } else {
+            &topology
+        };
+        let mut layout = topology.active_layout()?;
+        ensure!(
+            topology_matches(enabled, &layout),
+            "Windows applied a different display layout."
+        );
+        for change in plan_scaling(enabled, topology)? {
+            scaling::set(change.source, change.requested)
+                .context("Windows could not apply the display scale")?;
+            scaling_changes.push(change);
+        }
+        if !scaling_changes.is_empty() {
+            layout = current_layout()?;
+        }
         ensure!(
             layout_matches(enabled, &layout),
             "Windows applied different display settings."
         );
-        Ok((Configuration::capture()?, layout))
+        let current = topology_changed.then(Configuration::capture).transpose()?;
+        Ok((current, layout))
     })();
     match result {
         Ok((current, layout)) => Ok(Some(Preview {
             previous,
             current,
+            scaling_changes,
             layout,
         })),
         Err(error) => {
-            previous.apply(false).context(format!(
-                "{error:#} Windows could not restore the previous layout"
-            ))?;
+            if previous.is_none() && scaling_changes.is_empty() {
+                return Err(error);
+            }
+            restore(previous.as_ref(), &scaling_changes).with_context(|| {
+                format!("{error:#} Windows could not restore the previous display settings")
+            })?;
             Err(error.context("The display change was reverted"))
         }
     }
+}
+
+struct ScaleChange {
+    source: DISPLAYCONFIG_PATH_SOURCE_INFO,
+    previous: i32,
+    requested: i32,
+    already_applied: bool,
+}
+
+fn plan_scaling(enabled: &Layout, topology: &DisplayPaths) -> Result<Vec<ScaleChange>> {
+    let mut by_source: BTreeMap<Endpoint, ScaleChange> = BTreeMap::new();
+    for (id, settings) in enabled {
+        let Some(percent) = settings.scale_percent else {
+            continue;
+        };
+        let (display, paths) = &topology.displays[id];
+        let path = paths
+            .iter()
+            .find(|path| path.flags & PATH_ACTIVE != 0)
+            .context("The display has no active path for scaling.")?;
+        let scaling = display.scaling.with_context(|| {
+            format!(
+                "Windows did not report scaling options for {}.",
+                display.name
+            )
+        })?;
+        let requested = scaling.relative(percent).with_context(|| {
+            format!(
+                "{percent}% scaling is unavailable for {} in this display mode.",
+                display.name
+            )
+        })?;
+        let change = by_source.entry(source(path)).or_insert(ScaleChange {
+            source: path.sourceInfo,
+            previous: scaling.current_relative(),
+            requested,
+            already_applied: scaling.current() == percent,
+        });
+        ensure!(
+            change.requested == requested,
+            "Mirrored displays must use the same scale."
+        );
+    }
+    Ok(by_source
+        .into_values()
+        .filter(|change| !change.already_applied)
+        .collect())
+}
+
+fn restore(previous: Option<&Configuration>, scaling_changes: &[ScaleChange]) -> Result<()> {
+    let mut errors = Vec::new();
+    // Undo DPI changes while their sources still refer to the previewed displays.
+    for change in scaling_changes.iter().rev() {
+        if let Err(error) = scaling::set(change.source, change.previous) {
+            errors.push(format!("Could not restore display scaling. {error:#}"));
+        }
+    }
+    if let Some(previous) = previous
+        && let Err(error) = previous.apply(false)
+    {
+        errors.push(format!("Could not restore the previous layout. {error:#}"));
+    }
+    ensure!(errors.is_empty(), "{}", errors.join(" "));
+    Ok(())
 }
 
 fn build_paths(
@@ -487,6 +610,7 @@ fn enumerate(flags: QUERY_DISPLAY_CONFIG_FLAGS) -> Result<DisplayPaths> {
                     name: name.clone(),
                     active: false,
                     settings: DisplaySettings::default(),
+                    scaling: None,
                     brightness: None,
                     brightness_control: None,
                 },
@@ -496,6 +620,8 @@ fn enumerate(flags: QUERY_DISPLAY_CONFIG_FLAGS) -> Result<DisplayPaths> {
         if active {
             display.active = true;
             display.settings = read_settings(&path, &modes);
+            display.scaling = Scaling::read(path.sourceInfo).ok();
+            display.settings.scale_percent = display.scaling.map(Scaling::current);
         }
         candidates.push(path);
     }

@@ -73,6 +73,8 @@ pub(crate) struct DisplaySettings {
     pub mode: Option<DesktopMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_rate: Option<RefreshRate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale_percent: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nominal_refresh_rate: bool,
 }
@@ -90,6 +92,14 @@ impl DisplaySettings {
 pub(crate) type Layout = BTreeMap<String, DisplaySettings>;
 
 pub(crate) fn layout_matches(requested: &Layout, actual: &Layout) -> bool {
+    settings_match(requested, actual, true)
+}
+
+pub(crate) fn topology_matches(requested: &Layout, actual: &Layout) -> bool {
+    settings_match(requested, actual, false)
+}
+
+fn settings_match(requested: &Layout, actual: &Layout, compare_scale: bool) -> bool {
     !requested.is_empty()
         && requested.len() == actual.len()
         && requested.iter().all(|(id, expected)| {
@@ -98,6 +108,10 @@ pub(crate) fn layout_matches(requested: &Layout, actual: &Layout) -> bool {
                     .orientation
                     .is_none_or(|value| current.orientation == Some(value))
                     && expected.mode.is_none_or(|mode| current.mode == Some(mode))
+                    && (!compare_scale
+                        || expected
+                            .scale_percent
+                            .is_none_or(|scale| current.scale_percent == Some(scale)))
                     && expected.refresh_rate.is_none_or(|rate| {
                         let tolerance = if expected.nominal_refresh_rate {
                             1.0
@@ -240,6 +254,29 @@ fn profile_path() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_scale_matches_only_the_same_percentage() -> Result<()> {
+        let layout = |scale_percent| {
+            Layout::from([(
+                "monitor".into(),
+                DisplaySettings {
+                    scale_percent,
+                    ..Default::default()
+                },
+            )])
+        };
+        let expected = layout(Some(125));
+        let saved = serde_json::to_string(&expected)?;
+        let reopened: Layout = serde_json::from_str(&saved)?;
+        assert_eq!(reopened, expected);
+        assert!(layout_matches(&reopened, &layout(Some(125))));
+        assert!(!layout_matches(&reopened, &layout(Some(150))));
+        assert!(!layout_matches(&reopened, &layout(None)));
+        assert!(topology_matches(&reopened, &layout(Some(150))));
+        assert!(layout_matches(&layout(None), &reopened));
+        Ok(())
+    }
 
     #[test]
     fn active_profile_requires_the_saved_resolution_rate_and_primary() {
